@@ -72,13 +72,23 @@ create table if not exists candidatos (
   eval_relacional int check (eval_relacional between 1 and 5),
   eval_potencial int check (eval_potencial between 1 and 5),
   created_at timestamptz default now(),
-  busqueda tsvector generated always as (
-    to_tsvector('spanish',
-      coalesce(nombre,'')||' '||coalesce(puesto_actual,'')||' '||coalesce(empresa,'')||' '||
-      coalesce(ubicacion,'')||' '||coalesce(fuente,'')||' '||
-      coalesce(array_to_string(habilidades,' '),'')||' '||coalesce(cv_texto,''))
-  ) stored
+  busqueda tsvector
 );
+
+-- La columna de búsqueda se mantiene con un trigger (una columna "generated" no admite array_to_string).
+create or replace function candidatos_actualizar_busqueda() returns trigger
+  language plpgsql as $f$
+begin
+  new.busqueda := to_tsvector('spanish',
+    coalesce(new.nombre,'')||' '||coalesce(new.puesto_actual,'')||' '||coalesce(new.empresa,'')||' '||
+    coalesce(new.ubicacion,'')||' '||coalesce(new.fuente,'')||' '||
+    coalesce(array_to_string(new.habilidades,' '),'')||' '||coalesce(new.cv_texto,''));
+  return new;
+end $f$;
+
+drop trigger if exists candidatos_busqueda_trg on candidatos;
+create trigger candidatos_busqueda_trg before insert or update on candidatos
+  for each row execute function candidatos_actualizar_busqueda();
 create index if not exists candidatos_busqueda_idx on candidatos using gin (busqueda);
 create unique index if not exists candidatos_email_uq on candidatos (organizacion_id, lower(email)) where email is not null and email <> '';
 
