@@ -1,0 +1,24 @@
+KIKO RRHH - Prototipo para VISION C
+====================================
+
+Cómo abrirlo
+1. Descomprimí el .zip en una carpeta (por ejemplo, el Escritorio).
+   Importante: no lo abras desde adentro del .zip.
+2. Entrá a la carpeta "KIKO RRHH" y hacé doble clic en "KIKO RRHH.exe".
+3. Si Windows muestra "Windows protegió su PC", tocá "Más información" y
+   después "Ejecutar de todas formas" (aparece porque la app todavía no
+   tiene firma digital).
+
+Uso
+- Elegí un usuario y escribí cualquier contraseña.
+- Los datos son de ejemplo. Lo que cargues o modifiques queda guardado
+  en esta computadora.
+- Para volver a los datos de ejemplo: menú lateral, abajo, "Restablecer
+  datos de ejemplo".
+
+Qué está simulado en esta versión
+- Publicación en LinkedIn, ZonaJobs, Bumeran y Computrabajo.
+- Recepción de CVs por email.
+- Asistente Claude (responde con los datos cargados, sin conexión a la IA).
+
+Requisitos: Windows 10 u 11 de 64 bits.
