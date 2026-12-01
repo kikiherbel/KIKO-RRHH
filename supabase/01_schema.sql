@@ -183,3 +183,15 @@ create or replace function buscar_candidatos(q text)
     order by ts_rank(busqueda, websearch_to_tsquery('spanish', q)) desc
     limit 500
   $$;
+
+-- ============ Permisos de acceso a la API ============
+-- Solo usuarias con sesión iniciada ("authenticated"). El rol anónimo no recibe nada.
+-- La seguridad real por fila la da RLS (arriba); esto solo habilita llegar a las tablas.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on
+  clientes, vacantes, candidatos, postulaciones, notas, eventos, actividad, plantillas
+  to authenticated;
+grant select on organizaciones to authenticated;
+grant select, update on perfiles to authenticated;
+grant execute on function mi_org(), soy_admin(), buscar_candidatos(text) to authenticated;
+revoke all on all tables in schema public from anon;
