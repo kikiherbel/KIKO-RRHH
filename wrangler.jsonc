@@ -1,5 +1,6 @@
 {
   "name": "kiko-rrhh",
   "compatibility_date": "2026-12-01",
+  "preview_urls": false,
   "assets": { "directory": "./web" }
 }
