@@ -207,6 +207,16 @@ async function login(page) { await page.fill('input[name=email]', 'mb@x.com'); a
   ok(dl.suggestedFilename().endsWith('.zip') && /No errors/.test(lst) && /datos\.json/.test(lst) && /candidatos\.csv/.test(lst) && /cvs\/Julieta Acosta/.test(lst), 'copia ZIP válida con datos, CSV y CVs');
   const csvTxt = cp.execSync('unzip -p ' + zp + ' candidatos.csv').toString(); ok(csvTxt.startsWith('\ufeffnombre;email;') && csvTxt.includes('Julieta Acosta'), 'candidatos.csv abre bien en Excel (BOM, separador ;)');
   await page.waitForTimeout(150); ok(!(await page.textContent('main')).includes('Todavía no descargaste'), 'tras descargar se oculta el recordatorio');
+  // Añadir a vacante desde la ficha
+  await nav(page, 'candidatos'); await page.click('tbody tr >> text=Ramiro Duarte'); await page.waitForTimeout(150);
+  ok(!!(await page.$('#drawer #addv')), 'Ficha: aparece el desplegable "Añadir a vacante"');
+  const vopts = await page.$$eval('#addv option', o => o.map(x => x.textContent));
+  ok(!vopts.some(t => t.includes('Jefe/a de Compras')), 'Ficha: el desplegable solo lista vacantes activas (no cerradas)');
+  await page.keyboard.press('Escape');
+  await page.click('tbody tr >> text=Cher'); await page.waitForTimeout(150);
+  const nPost = (await F(page)).tables.postulaciones.filter(p => p.candidato_id === 'ca3').length; const vid = await page.$eval('#addv option:nth-child(2)', o => o.value); await page.selectOption('#addv', vid); await page.click('[data-act=addv]'); await page.waitForTimeout(150); f = await F(page);
+  ok(f.tables.postulaciones.filter(p => p.candidato_id === 'ca3').length === nPost + 1 && f.tables.postulaciones.some(p => p.candidato_id === 'ca3' && p.vacante_id === vid && p.columna === 0), 'Ficha: "Añadir a vacante" crea la postulación en la columna Nuevos');
+  await page.keyboard.press('Escape');
   // Modelos Word
   await nav(page, 'plantillas'); await page.waitForTimeout(100);
   ok((await page.textContent('main')).includes('Modelos Word de VISIÓN C') && (await page.$$('[data-act=word]')).length === 6, 'Plantillas: se listan los 6 modelos Word');
