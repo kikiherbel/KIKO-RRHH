@@ -58,7 +58,7 @@ async function loadAll(){
  CL.length=0;CL.push(...cl.sort((a,b)=>a.razon_social.localeCompare(b.razon_social)).map(x=>({id:x.id,n:x.razon_social,cuit:x.cuit||'',rubro:x.rubro||'',ct:x.contacto||'',em:x.email||'',tel:x.telefono||'',loc:x.ubicacion||'',notas:x.notas||''})));
  const cn=id=>CL.find(c=>c.id===id)?.n||'Sin cliente';
  const vN={},cN={};
- no.sort(byDate).forEach(n=>{const o={u:n.autor_id,d:dOff(n.created_at),t:n.texto};if(n.vacante_id)(vN[n.vacante_id]=vN[n.vacante_id]||[]).push(o);else if(n.candidato_id)(cN[n.candidato_id]=cN[n.candidato_id]||[]).push(o)});
+ no.sort(byDate).forEach(n=>{const o={id:n.id,u:n.autor_id,d:dOff(n.created_at),t:n.texto};if(n.vacante_id)(vN[n.vacante_id]=vN[n.vacante_id]||[]).push(o);else if(n.candidato_id)(cN[n.candidato_id]=cN[n.candidato_id]||[]).push(o)});
  V.length=0;V.push(...va.sort(byDate).map(v=>({id:v.id,t:v.titulo,cli:cn(v.cliente_id),cid:v.cliente_id,loc:v.ubicacion||'—',sal:v.banda_salarial||'A definir',st:STL[v.estado]||'Borrador',ph:v.etapa,ow:v.responsable_id,
   open:v.fecha_cierre?dOff(v.fecha_apertura)-dOff(v.fecha_cierre):dOff(v.fecha_apertura),pub:v.portales||{},tags:v.tags||[],notes:vN[v.id]||[],pp:v.perfil_puesto_path?{path:v.perfil_puesto_path,name:v.perfil_puesto_nombre||'Perfil de puesto'}:null})));
  C.length=0;C.push(...ca.sort(byDate).map(c=>({id:c.id,n:c.nombre,role:c.puesto_actual||'Sin clasificar — revisar CV',co:c.empresa||'—',sk:c.habilidades||[],loc:c.ubicacion||'—',src:c.fuente||'—',em:c.email||'',tel:c.telefono||'',exp:c.anios_exp||0,pret:+c.pretension||0,
@@ -102,10 +102,44 @@ async function bulkLoad(fs){let n=0,dup=0,err=0,i=0;
   else{toast('Subiendo '+i+' de '+fs.length+'…');const cv=await uploadFile('cvs',f);newCand({n:f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').replace(/\b(cv|curriculum)\b/ig,'').trim()||f.name,src:'Carga masiva',cv})?n++:dup++}}
   catch(x){err++;console.error(x)}}
  log('cargó '+n+' CVs por carga masiva');closeAll();toast(n+' CVs cargados'+(dup?' · '+dup+' ya existían':'')+(err?' · '+err+' con error':''));go('candidatos');render()}
-async function backup(){toast('Preparando la copia…');
- try{const out={exportado:new Date().toISOString(),version:1};
+/* Copia de seguridad: ZIP con datos (JSON + CSV para Excel) y, opcionalmente, los CVs y perfiles */
+const crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=u=>{let c=-1;for(let i=0;i<u.length;i++)c=crcT[(c^u[i])&255]^(c>>>8);return(c^-1)>>>0};
+function zip(files){const enc=new TextEncoder(),parts=[],cd=[];let off=0;const n=new Date();
+ const dd=((n.getFullYear()-1980)<<9)|((n.getMonth()+1)<<5)|n.getDate(),tt=(n.getHours()<<11)|(n.getMinutes()<<5)|(n.getSeconds()>>1);
+ for(const f of files){const nm=enc.encode(f.name),crc=crc32(f.data),sz=f.data.length;
+  const lh=new DataView(new ArrayBuffer(30));lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(6,0x0800,true);lh.setUint16(10,tt,true);lh.setUint16(12,dd,true);lh.setUint32(14,crc,true);lh.setUint32(18,sz,true);lh.setUint32(22,sz,true);lh.setUint16(26,nm.length,true);
+  parts.push(lh.buffer,nm,f.data);
+  const ch=new DataView(new ArrayBuffer(46));ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint16(8,0x0800,true);ch.setUint16(12,tt,true);ch.setUint16(14,dd,true);ch.setUint32(16,crc,true);ch.setUint32(20,sz,true);ch.setUint32(24,sz,true);ch.setUint16(28,nm.length,true);ch.setUint32(42,off,true);
+  cd.push(ch.buffer,nm);off+=30+nm.length+sz}
+ const csz=cd.reduce((s,b)=>s+b.byteLength,0),end=new DataView(new ArrayBuffer(22));end.setUint32(0,0x06054b50,true);end.setUint16(8,files.length,true);end.setUint16(10,files.length,true);end.setUint32(12,csz,true);end.setUint32(16,off,true);
+ return new Blob([...parts,...cd,end.buffer],{type:'application/zip'})}
+const safeN=s=>String(s).replace(/[\\/:*?"<>|]+/g,' ').trim().slice(0,60)||'sin nombre';
+const extN=n=>{const m=String(n).match(/\.[A-Za-z0-9]{1,5}$/);return m?m[0].toLowerCase():''};
+const bkDays=()=>{try{const t=localStorage.getItem('kiko_last_backup');return t?Math.floor((Date.now()-new Date(t))/864e5):null}catch(e){return null}};
+const backupNote=()=>{if(S.rol!=='admin')return'';const n=bkDays();if(n!==null&&n<7)return'';
+ return `<div class="card" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-color:var(--teal)"><span>${n===null?'Todavía no descargaste una copia de seguridad en esta computadora.':'Hace '+n+' días que no descargás una copia de seguridad.'}</span><button class="btn sm pri" data-act="backup">Descargar copia</button></div>`};
+function backupModal(){modal(`<div class="row"><h2>Copia de seguridad</h2><button class="x" data-act="close" aria-label="Cerrar">×</button></div><p>Se descarga un archivo ZIP a esta computadora con los datos en Excel (CSV) y en formato técnico (JSON).</p><div class="row"><button class="btn" data-act="bk" data-f="0">Solo datos (rápido)</button><button class="btn pri" data-act="bk" data-f="1">Datos + CVs y perfiles de puesto</button></div><p class="note">La segunda opción puede tardar varios minutos si hay muchos archivos. Guardala en un lugar seguro: contiene datos personales.</p>`)}
+async function runBackup(withFiles){closeAll();toast('Preparando la copia…');
+ try{const out={exportado:new Date().toISOString(),version:2};
   for(const t of['perfiles','clientes','vacantes','candidatos','postulaciones','notas','eventos','actividad','plantillas'])out[t]=await fetchAll(t,t==='candidatos'?CAND_COLS+',cv_texto':'*');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:'application/json'}));a.download='kiko-rrhh-copia-'+iso(day(0))+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Copia descargada')}
+  const enc=new TextEncoder(),files=[],add=(n,s)=>files.push({name:n,data:typeof s==='string'?enc.encode(s):s});
+  const q=v=>{v=v==null?'':Array.isArray(v)?v.join(', '):typeof v==='object'?JSON.stringify(v):String(v);return /[";\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const csv=(rows,cols)=>'﻿'+[cols.join(';'),...rows.map(r=>cols.map(c=>q(r[c])).join(';'))].join('\r\n');
+  const cn=Object.fromEntries(out.clientes.map(c=>[c.id,c.razon_social]));
+  add('datos.json',JSON.stringify(out,null,1));
+  add('candidatos.csv',csv(out.candidatos,['nombre','email','telefono','ubicacion','puesto_actual','empresa','anios_exp','pretension','habilidades','fuente','eval_tecnica','eval_cultural','eval_relacional','eval_potencial','cv_nombre','created_at']));
+  add('clientes.csv',csv(out.clientes,['razon_social','cuit','rubro','contacto','email','telefono','ubicacion','notas']));
+  add('vacantes.csv',csv(out.vacantes.map(v=>({...v,cliente:cn[v.cliente_id]||''})),['titulo','cliente','ubicacion','banda_salarial','estado','etapa','fecha_apertura','fecha_cierre','tags','perfil_puesto_nombre']));
+  const miss=[];let nf=0;
+  if(withFiles){const list=[...out.candidatos.filter(c=>c.cv_path).map(c=>({b:'cvs',p:c.cv_path,n:'cvs/'+safeN(c.nombre)+' - '+c.id.slice(0,8)+extN(c.cv_nombre||c.cv_path)})),
+    ...out.vacantes.filter(v=>v.perfil_puesto_path).map(v=>({b:'perfiles',p:v.perfil_puesto_path,n:'perfiles-de-puesto/'+safeN(v.titulo)+' - '+v.id.slice(0,8)+extN(v.perfil_puesto_nombre||v.perfil_puesto_path)}))];
+   let i=0;for(const f of list){i++;toast('Descargando archivos '+i+' de '+list.length+'…');
+    try{const{data,error}=await sb.storage.from(f.b).download(f.p);if(error||!data)throw error||new Error('vacío');add(f.n,new Uint8Array(await data.arrayBuffer()));nf++}catch(e){miss.push(f.n)}}}
+  add('LEEME.txt','Copia de seguridad de KIKO RRHH\r\nGenerada: '+new Date().toLocaleString('es-AR')+'\r\n\r\n- candidatos.csv, clientes.csv, vacantes.csv: se abren con Excel.\r\n- datos.json: copia técnica completa (sirve para restaurar).\r\n'+(withFiles?'- cvs/ y perfiles-de-puesto/: archivos adjuntos ('+nf+').\r\n':'- Esta copia NO incluye los archivos (CVs y perfiles).\r\n')+(miss.length?'\r\nNo se pudieron descargar:\r\n'+miss.join('\r\n')+'\r\n':'')+'\r\nContiene datos personales: guardala en un lugar seguro.\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(zip(files));a.download='kiko-rrhh-copia-'+iso(day(0))+'.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);
+  try{localStorage.setItem('kiko_last_backup',new Date().toISOString())}catch(e){}
+  toast(miss.length?'Copia descargada, pero '+miss.length+' archivos no se pudieron incluir':'Copia descargada');if(!$('#drawer').classList.contains('on'))render()}
  catch(e){toast('No se pudo exportar: '+(e.message||e))}}
 /* Eliminar (con confirmación) */
 const askDel=(what,kind,id,extra='')=>modal(`<div class="row"><h2>Eliminar ${what}</h2><button class="x" data-act="close" aria-label="Cerrar">×</button></div><p>${extra}Esta acción no se puede deshacer.</p><div class="row"><button class="btn" data-act="close">Cancelar</button><button class="btn pri" data-act="delok" data-k="${kind}" data-id="${id}">Eliminar</button></div>`);
@@ -184,7 +218,7 @@ function inicio(){
  const act=V.filter(v=>v.st!=='Cerrada');
  return `<div class="top"><div><h1>Hola, ${esc(u.n.split(' ')[0])}</h1><p class="mute" style="margin:6px 0 0">${day(0).toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long'})}</p></div>
  <div class="row"><button class="btn" data-act="upload">Cargar CVs</button><button class="btn pri" data-act="newvac">Nueva vacante</button></div></div>
- <div class="kpis">${[[act.length,'Vacantes activas'],[C.length,'CVs en la base'],[A.filter(a=>a.s===2||a.s===3).length,'En entrevista / evaluación'],[A.filter(a=>a.s===4).length,'En terna presentada']].map(([n,l])=>`<div class="card kpi"><b>${n}</b><span class="mute small">${l}</span></div>`).join('')}</div>
+ ${backupNote()}<div class="kpis">${[[act.length,'Vacantes activas'],[C.length,'CVs en la base'],[A.filter(a=>a.s===2||a.s===3).length,'En entrevista / evaluación'],[A.filter(a=>a.s===4).length,'En terna presentada']].map(([n,l])=>`<div class="card kpi"><b>${n}</b><span class="mute small">${l}</span></div>`).join('')}</div>
  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))">
  <section class="card"><h2>Agenda de hoy</h2>${evs.length?evs.map(e=>`<div class="ev ${e.k==='cli'?'cli':e.k==='onb'?'onb':''}" style="margin-top:10px"><b>${e.h} · ${esc(e.t)}</b>${esc(U(e.who).n)}</div>`).join(''):`<p class="mute">No hay actividades para hoy. <a href="#calendario">Ver calendario</a></p>`}</section>
  <section class="card"><h2>Actividad reciente</h2>${ACT.slice(0,6).map(a=>`<div class="row" style="margin-top:10px;flex-wrap:nowrap">${AV(U(a.u).n)}<span class="small"><b>${esc(U(a.u).n)}</b> ${esc(a.t)} <span class="mute">· ${ago(a.d)}</span></span></div>`).join('')}</section></div>
@@ -214,13 +248,13 @@ function vacante(id){const v=VC(id);if(!v)return `<p>Vacante no encontrada. <a h
  <label class="l" style="margin-top:14px">${v.pp?'Reemplazar archivo':'Subir perfil de puesto'} (PDF o Word)<input type="file" id="ppfile" accept=".pdf,.doc,.docx"></label><p class="note">Se guarda en la nube y lo ven todas las consultoras de la organización. Máximo 10 MB.</p></section>`;
  else if(S.tab==='pub')body=`<section class="card"><h3>Publicar en portales</h3><p class="mute small">Elegí dónde publicar. El aviso se arma con la plantilla "Descripción de vacante".</p>
  <table class="stack"><thead><tr><th>Portal</th><th>Estado</th><th>Postulantes</th><th></th></tr></thead><tbody>${PORTALS.map(p=>{const on=v.pub[p];const n=C.filter(c=>A.some(a=>a.v===id&&a.c===c.id)&&p.startsWith(c.src.split(' ')[0])).length;return `<tr><td><b>${p}</b></td><td>${on?'<span class="pill pub">Publicado</span>':'<span class="pill">No publicado</span>'}</td><td>${on?n:'—'}</td><td><button class="btn sm ${on?'':'pri'}" data-act="pub" data-v="${id}" data-p="${esc(p)}">${on?'Despublicar':'Publicar'}</button></td></tr>`}).join('')}</tbody></table>
- <p class="note">Link de postulación: visionc.com.ar/postular/${v.id} · Prototipo: la publicación es simulada.</p></section>`;
- else if(S.tab==='act')body=`<section class="card"><h3>Actividades de la vacante</h3>${E.filter(e=>e.v===id).map(e=>`<div class="ev ${e.k}" style="margin-top:8px"><b>${fdate(new Date(e.d+'T12:00'))} ${e.h} · ${esc(e.t)}</b>${esc(U(e.who).n)}</div>`).join('')||'<p class="mute">Sin actividades.</p>'}<button class="btn" style="margin-top:12px" data-act="newev" data-v="${id}">Agendar actividad</button></section>`;
- else body=`<section class="card"><h3>Notas internas</h3><textarea id="vnote" placeholder="Ej.: el cliente prioriza estilo de liderazgo cercano…"></textarea><button class="btn pri" style="margin-top:10px" data-act="vnote" data-v="${id}">Guardar nota</button>${(v.notes||[]).map(n=>`<div class="card" style="margin-top:10px;padding:12px"><span class="small mute">${esc(U(n.u).n)} · ${ago(n.d)}</span><p style="margin:4px 0 0">${esc(n.t)}</p></div>`).join('')}</section>`;
+ <p class="note">Demostración: por ahora el botón solo registra el estado, no publica en el portal. El link de postulación propio estará disponible próximamente.</p></section>`;
+ else if(S.tab==='act')body=`<section class="card"><h3>Actividades de la vacante</h3>${E.filter(e=>e.v===id).map(e=>`<div class="ev ${e.k}" style="margin-top:8px"><b>${fdate(new Date(e.d+'T12:00'))} ${e.h} · ${esc(e.t)}</b>${esc(U(e.who).n)} <button class="btn sm" data-act="delev" data-e="${e.id}" style="padding:0 8px;min-height:0;font-size:11px;margin-left:8px">Eliminar</button></div>`).join('')||'<p class="mute">Sin actividades.</p>'}<button class="btn" style="margin-top:12px" data-act="newev" data-v="${id}">Agendar actividad</button></section>`;
+ else body=`<section class="card"><h3>Notas internas</h3><textarea id="vnote" placeholder="Ej.: el cliente prioriza estilo de liderazgo cercano…"></textarea><button class="btn pri" style="margin-top:10px" data-act="vnote" data-v="${id}">Guardar nota</button>${(v.notes||[]).map(n=>`<div class="card" style="margin-top:10px;padding:12px"><span class="small mute">${esc(U(n.u).n)} · ${ago(n.d)}</span> <button class="btn sm" data-act="delnote" data-k="v" data-n="${n.id}" style="padding:0 8px;min-height:0;font-size:11px;margin-left:8px">Eliminar</button><p style="margin:4px 0 0">${esc(n.t)}</p></div>`).join('')}</section>`;
  return `<a href="#vacantes" class="small">← Vacantes</a><div class="card vhead"><span class="av lg" style="background:var(--navy)">${esc(ini(v.cli))}</span><div style="flex:1">
  <div class="row"><h1>${esc(v.t)}</h1>${stPill(v.st)}<span class="pill tl">Etapa ${v.ph}: ${PHASES[v.ph-1]}</span><span class="pill">${AV(U(v.ow).n).replace('class="av "','class="av" style="width:18px;height:18px;font-size:8px;background:'+avc(U(v.ow).n)+'"')}${esc(U(v.ow).n)}</span></div>
  <div class="meta"><span style="width:110px">${phaseBar(v)}</span><span>🏢 ${v.cid?`<a href="#cliente-${v.cid}">${esc(v.cli)}</a>`:esc(v.cli)}</span><span>📍 ${esc(v.loc)}</span><span><b>${esc(v.sal)}</b></span></div>
- <div class="row" style="margin-top:12px"><label class="small">Avanzar etapa <select data-act="phase" data-v="${id}" style="width:auto;max-width:100%;margin-left:6px">${PHASES.map((p,i)=>`<option value="${i+1}" ${v.ph===i+1?'selected':''}>${i+1}. ${p}</option>`).join('')}</select></label><label class="small">Estado <select data-act="vst" data-v="${id}" style="width:auto;max-width:100%;margin-left:6px">${['Borrador','Publicada','Confidencial','Cerrada'].map(s=>`<option ${v.st===s?'selected':''}>${s}</option>`).join('')}</select></label><button class="btn sm" data-act="askdel" data-k="vac" data-id="${id}" style="margin-left:auto">Eliminar vacante</button></div></div></div>
+ <div class="row" style="margin-top:12px"><label class="small">Avanzar etapa <select data-act="phase" data-v="${id}" style="width:auto;max-width:100%;margin-left:6px">${PHASES.map((p,i)=>`<option value="${i+1}" ${v.ph===i+1?'selected':''}>${i+1}. ${p}</option>`).join('')}</select></label><label class="small">Estado <select data-act="vst" data-v="${id}" style="width:auto;max-width:100%;margin-left:6px">${['Borrador','Publicada','Confidencial','Cerrada'].map(s=>`<option ${v.st===s?'selected':''}>${s}</option>`).join('')}</select></label><button class="btn sm" data-act="editvac" data-v="${id}" style="margin-left:auto">Editar vacante</button><button class="btn sm" data-act="askdel" data-k="vac" data-id="${id}">Eliminar vacante</button></div></div></div>
  <div class="tabs">${tabs.map(([k,l,n])=>`<button class="${S.tab===k?'on':''}" data-act="tab" data-t="${k}">${l}${n!=null?` <span class="cnt">${n}</span>`:''}</button>`).join('')}</div>${body}`}
 
 function ccard(a){const c=CC(a.c);return `<div class="cc" draggable="true" data-a="${A.indexOf(a)}">${AV(c.n)}<div><button class="n" data-act="cand" data-c="${c.id}">${esc(c.n)}</button><div class="r">${esc(c.role)}</div><div class="r">@ ${esc(c.co)}</div></div>
@@ -260,7 +294,7 @@ function cliente(id){const c=CL.find(x=>x.id===id);if(!c)return `<p>Cliente no e
 function calendario(){const m=monday(S.wk);const days=[0,1,2,3,4].map(i=>{const d=new Date(m);d.setDate(d.getDate()+i);return d});const t=iso(day(0));
  return `<div class="top"><h1>Calendario</h1><div class="row"><button class="btn sm" data-act="wk" data-d="-1">← Semana anterior</button><button class="btn sm" data-act="wk" data-d="0">Hoy</button><button class="btn sm" data-act="wk" data-d="1">Siguiente →</button><button class="btn pri" data-act="newev">Nueva actividad</button></div></div>
  <div class="row small"><span class="ev" style="padding:2px 8px">Entrevistas</span><span class="ev cli" style="padding:2px 8px">Cliente</span><span class="ev onb" style="padding:2px 8px">Onboarding 45 días</span></div>
- <div class="week">${days.map(d=>{const k=iso(d);return `<div class="day ${k===t?'today':''}"><b class="small" style="text-transform:capitalize">${d.toLocaleDateString('es-AR',{weekday:'long',day:'numeric'})}</b>${E.filter(e=>e.d===k).sort((a,b)=>a.h.localeCompare(b.h)).map(e=>`<div class="ev ${e.k}"><b>${e.h}</b>${esc(e.t)}<br><span class="mute">${esc(U(e.who).n)}</span></div>`).join('')}</div>`}).join('')}</div>`}
+ <div class="week">${days.map(d=>{const k=iso(d);return `<div class="day ${k===t?'today':''}"><b class="small" style="text-transform:capitalize">${d.toLocaleDateString('es-AR',{weekday:'long',day:'numeric'})}</b>${E.filter(e=>e.d===k).sort((a,b)=>a.h.localeCompare(b.h)).map(e=>`<div class="ev ${e.k}"><b>${e.h}</b>${esc(e.t)}<br><span class="mute">${esc(U(e.who).n)}</span> <button class="btn sm" data-act="delev" data-e="${e.id}" style="padding:0 8px;min-height:0;font-size:11px;margin-left:8px">Eliminar</button></div>`).join('')}</div>`}).join('')}</div>`}
 
 function fillT(b){const v=VC(S.tv)||V[0]||{t:'[puesto]',cli:'[cliente]',loc:'[ubicación]',sal:'[salario]',id:''};const c=CC(A.find(a=>a.v===v.id&&a.s>=4)?.c)||C[0]||{n:'[candidato]'};
  const m={puesto:v.t,cliente:v.cli,ubicacion:v.loc,salario:v.sal,link:'visionc.com.ar/postular/'+v.id,consultora:U(S.user).n,candidato:c.n,ciudad:v.loc.split(/[,(]/)[0].trim(),fecha:day(0).toLocaleDateString('es-AR',{day:'numeric',month:'long',year:'numeric'})};
@@ -280,11 +314,11 @@ function reportes(){const tot=A.length,td=tot||1;const srcs=Object.entries(C.red
  <section class="card"><h3>Fuente de los CVs</h3>${srcs.map(([s,n])=>`<div class="brow"><span>${esc(s)}</span><div class="bar"><i style="width:${n/mx*100}%;background:var(--navy)"></i></div><b>${n}</b></div>`).join('')}</section></div>
  <div class="card" style="padding:0 8px"><table class="stack"><thead><tr><th>Búsqueda</th><th>Cliente</th><th>Etapa</th><th class="num">Candidatos</th><th class="num">Entrevistados</th><th class="num">En terna</th><th class="num">Días</th></tr></thead><tbody>
  ${V.map(v=>{const a=A.filter(x=>x.v===v.id);return `<tr><td><a href="#vacante-${v.id}">${esc(v.t)}</a></td><td>${esc(v.cli)}</td><td>${PHASES[v.ph-1]}</td><td class="num">${a.length}</td><td class="num">${a.filter(x=>x.s>=2).length}</td><td class="num">${a.filter(x=>x.s>=4).length}</td><td class="num">${-v.open}</td></tr>`}).join('')}</tbody></table></div>
- <p class="note">Calculado sobre los datos de ejemplo del prototipo.</p>`}
+ <p class="note">Calculado sobre los datos cargados en el sistema.</p>`}
 
 function asistente(){if(!S.chat.length)S.chat=[{a:1,t:'Hola, soy el asistente de KIKO RRHH. Puedo resumir CVs, sugerir ternas, redactar avisos y preparar preguntas de entrevista sistémica.\n\nProbá con una de las sugerencias.'}];
  const sug=['Sugerí una terna para Ejecutivo/a Comercial B2B','Resumí el CV de Erica Restano','Redactá el aviso de Líder de Recursos Humanos','Preguntas de entrevista para evaluar fit cultural'];
- return `<div class="top"><h1>Asistente Claude</h1><span class="pill tl">Simulado en el prototipo</span></div>
+ return `<div class="top"><h1>Asistente Claude</h1><span class="pill tl">Demostración (sin IA real todavía)</span></div>
  <div class="card chat" id="chat">${S.chat.map(m=>`<div class="msg ${m.a?'a':'u'}">${esc(m.t)}</div>`).join('')}</div>
  <div class="chips">${sug.map(s=>`<button class="chip" data-act="ask" data-q="${esc(s)}">${esc(s)}</button>`).join('')}</div>
  <form class="row" id="chatf" style="flex-wrap:nowrap"><input id="cq" placeholder="Escribí tu pedido…" autocomplete="off"><button class="btn pri">Enviar</button></form>
@@ -306,12 +340,13 @@ function answer(q){const ql=q.toLowerCase();const v=find(V,ql,'t');const c=C.fin
 function openCand(id){const c=CC(id);S.cand=id;const d=$('#drawer');const a=A.filter(x=>x.c===id);
  d.innerHTML=`<div class="row" style="flex-wrap:nowrap">${AV(c.n,'lg')}<div><h2>${esc(c.n)}</h2><p class="mute small" style="margin:4px 0 0">${esc(c.role)} · ${esc(c.co)}</p></div><button class="x" data-act="close" aria-label="Cerrar">×</button></div>
  <div class="row small"><span class="pill">${esc(c.loc)}</span><span class="pill">${esc(c.src)}</span><span class="pill">${c.exp} años</span><span class="pill">Pretensión ARS ${c.pret.toLocaleString('es-AR')}</span></div>
+ <div><button class="btn sm" data-act="editcand" data-c="${c.id}">Editar datos</button></div>
  <p class="small" style="margin:0">${esc(c.em)}<br>${esc(c.tel)}</p>
  <div class="chips">${c.sk.map(s=>`<span class="pill tl">${esc(s)}</span>`).join('')}</div>
  <section><h3>Evaluación sistémica</h3>${[['tec','Técnica'],['cul','Fit cultural'],['rel','Estilo relacional'],['pot','Potencial de desarrollo']].map(([k,l])=>`<label class="brow"><span>${l}</span><input type="range" min="1" max="5" value="${c.fit[k]}" data-fit="${k}" style="padding:0;border:0"><b>${c.fit[k]}</b></label>`).join('')}</section>
  <section><h3>Procesos</h3>${a.map(x=>`<p class="small" style="margin:6px 0"><a href="#vacante-${x.v}" data-act="close">${esc(VC(x.v).t)}</a> — <b>${STAGES[x.s]}</b></p>`).join('')||'<p class="mute small">No participa en procesos.</p>'}</section>
  <section><h3>CV</h3>${c.cv?`<p class="small" style="margin:6px 0">${esc(c.cv.name)}</p><button class="btn sm" data-act="cvview" data-c="${c.id}">Ver / descargar CV</button>`:'<p class="mute small">Sin archivo de CV.</p>'}<label class="l" style="margin-top:8px">${c.cv?'Reemplazar CV':'Adjuntar CV'} (PDF o Word)<input type="file" id="cvfile" data-c="${c.id}" accept=".pdf,.doc,.docx"></label></section>
- <section style="display:flex;flex-direction:column;gap:8px"><h3>Notas</h3><textarea id="cnote" style="min-height:80px" placeholder="Impresiones de la entrevista…"></textarea><button class="btn sm pri" data-act="cnote" style="align-self:flex-start">Agregar nota</button>${c.notes.map(n=>`<div class="ev"><b>${esc(U(n.u).n)} · ${ago(n.d)}</b>${esc(n.t)}</div>`).join('')}</section>
+ <section style="display:flex;flex-direction:column;gap:8px"><h3>Notas</h3><textarea id="cnote" style="min-height:80px" placeholder="Impresiones de la entrevista…"></textarea><button class="btn sm pri" data-act="cnote" style="align-self:flex-start">Agregar nota</button>${c.notes.map(n=>`<div class="ev"><b>${esc(U(n.u).n)} · ${ago(n.d)}</b>${esc(n.t)}<br><button class="btn sm" data-act="delnote" data-k="c" data-n="${n.id}" style="padding:0 8px;min-height:0;font-size:11px;margin-left:8px">Eliminar</button></div>`).join('')}</section>
  <section style="display:flex;flex-direction:column;gap:8px"><button class="btn" data-act="ai-sum" style="align-self:flex-start">${ic('asistente')}Resumir con Claude</button><div id="aisum"></div></section>
  <section><h3>Historial</h3>${c.hist.map(h=>`<p class="small mute" style="margin:4px 0">${ago(h.d)} · ${esc(h.t)}</p>`).join('')}</section>
  <section><button class="btn sm" data-act="askdel" data-k="cand" data-id="${c.id}">Eliminar candidato</button></section>`;
@@ -354,8 +389,8 @@ document.addEventListener('click',e=>{
  else if(k==='copy'){navigator.clipboard?.writeText($('#tplp').value).then(()=>toast('Texto copiado'),()=>toast('No se pudo copiar: seleccioná el texto y copiá'))}
  else if(k==='csv'){const rows=[['busqueda','cliente','etapa','candidatos','en_terna','dias']].concat(V.map(v=>{const a=A.filter(x=>x.v===v.id);return[v.t,v.cli,PHASES[v.ph-1],a.length,a.filter(x=>x.s>=4).length,-v.open]}));navigator.clipboard?.writeText(rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n')).then(()=>toast('CSV copiado: pegalo en Excel o Sheets'),()=>toast('No se pudo copiar'))}
  else if(k==='pub'){const v=VC(b.dataset.v),p=b.dataset.p;v.pub[p]=!v.pub[p];if(v.pub[p]&&v.st==='Borrador')v.st='Publicada';w(sb.from('vacantes').update({portales:v.pub,estado:STK[v.st]}).eq('id',v.id),'la publicación');log((v.pub[p]?'publicó ':'despublicó ')+v.t+' en '+p);toast(v.pub[p]?'Publicado en '+p+' (simulado)':'Despublicado de '+p);render()}
- else if(k==='vnote'){const t=$('#vnote').value.trim();if(!t)return;const v=VC(b.dataset.v);(v.notes=v.notes||[]).unshift({u:S.user,d:0,t});w(sb.from('notas').insert({id:uid(),vacante_id:v.id,texto:t}),'la nota');render()}
- else if(k==='cnote'){const t=$('#cnote').value.trim();if(!t)return;const c=CC(S.cand);c.notes.unshift({u:S.user,d:0,t});w(sb.from('notas').insert({id:uid(),candidato_id:c.id,texto:t}),'la nota');log('agregó una nota a '+c.n);openCand(c.id)}
+ else if(k==='vnote'){const t=$('#vnote').value.trim();if(!t)return;const v=VC(b.dataset.v);const nid=uid();(v.notes=v.notes||[]).unshift({id:nid,u:S.user,d:0,t});w(sb.from('notas').insert({id:nid,vacante_id:v.id,texto:t}),'la nota');render()}
+ else if(k==='cnote'){const t=$('#cnote').value.trim();if(!t)return;const c=CC(S.cand);const nid=uid();c.notes.unshift({id:nid,u:S.user,d:0,t});w(sb.from('notas').insert({id:nid,candidato_id:c.id,texto:t}),'la nota');log('agregó una nota a '+c.n);openCand(c.id)}
  else if(k==='ai-sum'){$('#aisum').innerHTML=`<div class="msg a">${esc(summary(CC(S.cand)))}</div>`}
  else if(k==='ai-terna'){S.chat.push({a:0,t:'Sugerí una terna para '+VC(b.dataset.v).t},{a:1,t:terna(VC(b.dataset.v))});go('asistente')}
  else if(k==='ai-tpl'){const ta=$('#tplb');ta.value=ta.value.replace(/\[responsabilidad principal\]/,'Liderar los procesos clave del área con autonomía y criterio').replace(/\[responsabilidad 2\]/,'Construir vínculos de confianza con el equipo y otras áreas');T[S.tpl].b=ta.value;w(sb.from('plantillas').update({cuerpo:ta.value}).eq('clave',S.tpl));$('#tplp').value=fillT(ta.value);toast('Claude completó los campos pendientes (simulado)')}
@@ -372,8 +407,15 @@ document.addEventListener('click',e=>{
  else if(k==='ppview'){openFile('perfiles',VC(b.dataset.v)?.pp)}
  else if(k==='ppdel'){delPP(b.dataset.v)}
  else if(k==='cvview'){openFile('cvs',CC(b.dataset.c)?.cv)}
- else if(k==='backup'){backup()}
+ else if(k==='backup'){backupModal()}
+ else if(k==='bk'){runBackup(b.dataset.f==='1')}
  else if(k==='askdel'){const m={cli:['cliente',''],vac:['vacante','Se eliminan también sus candidatos asignados, sus notas y el perfil de puesto. '],cand:['candidato','Se eliminan también su CV, sus notas y sus postulaciones. ']}[b.dataset.k];askDel(m[0],b.dataset.k,b.dataset.id,m[1])}
+ else if(k==='delev'){if(!confirm('¿Eliminar esta actividad?'))return;const i=E.findIndex(x=>x.id===b.dataset.e);if(i<0)return;E.splice(i,1);w(sb.from('eventos').delete().eq('id',b.dataset.e),'la actividad');render()}
+ else if(k==='delnote'){if(!confirm('¿Eliminar esta nota?'))return;const arr=b.dataset.k==='v'?(VC(route().slice(8))||{}).notes:(CC(S.cand)||{}).notes;const i=(arr||[]).findIndex(n=>n.id===b.dataset.n);if(i<0)return;arr.splice(i,1);w(sb.from('notas').delete().eq('id',b.dataset.n),'la nota');if(b.dataset.k==='c')openCand(S.cand);else render()}
+ else if(k==='editcand'){const c=CC(b.dataset.c);if(!c)return;const cl=(x,d)=>x===d?'':x;
+  modal(`<div class="row"><h2>Editar candidato</h2><button class="x" data-act="close" aria-label="Cerrar">×</button></div><form id="editcf" data-id="${c.id}" class="f2"><label class="l">Nombre y apellido<input name="n" required value="${esc(c.n)}"></label><label class="l">Puesto actual<input name="role" value="${esc(cl(c.role,'Sin clasificar — revisar CV'))}"></label><label class="l">Empresa<input name="co" value="${esc(cl(c.co,'—'))}"></label><label class="l">Ubicación<input name="loc" value="${esc(cl(c.loc,'—'))}"></label><label class="l">Email<input name="em" type="email" value="${esc(c.em)}"></label><label class="l">Teléfono<input name="tel" value="${esc(c.tel)}"></label><label class="l">Años de experiencia<input name="exp" type="number" min="0" max="60" value="${c.exp}"></label><label class="l">Pretensión salarial (ARS)<input name="pret" type="number" min="0" step="1000" value="${c.pret||''}"></label><label class="l">Fuente<input name="src" value="${esc(cl(c.src,'—'))}"></label><label class="l" style="grid-column:1/-1">Habilidades (separadas por coma)<input name="sk" value="${esc(c.sk.join(', '))}"></label><span style="align-self:end"><button class="btn pri">Guardar cambios</button></span></form>`)}
+ else if(k==='editvac'){const v=VC(b.dataset.v);if(!v)return;
+  modal(`<div class="row"><h2>Editar vacante</h2><button class="x" data-act="close" aria-label="Cerrar">×</button></div><form id="editvf" data-id="${v.id}" class="f2"><label class="l">Puesto<input name="t" required value="${esc(v.t)}"></label><label class="l">Cliente (elegí uno o escribí uno nuevo)<input name="cli" list="cl-list" required autocomplete="off" value="${esc(v.cli==='Sin cliente'?'':v.cli)}"><datalist id="cl-list">${CL.map(x=>`<option value="${esc(x.n)}">`).join('')}</datalist></label><label class="l">Ubicación<input name="loc" value="${esc(v.loc==='—'?'':v.loc)}"></label><label class="l">Banda salarial<input name="sal" value="${esc(v.sal==='A definir'?'':v.sal)}"></label><label class="l">Etiquetas (separadas por coma)<input name="tags" value="${esc(v.tags.join(', '))}"></label><label class="l">Responsable<select name="ow">${USERS.map(u=>`<option value="${u.id}" ${u.id===v.ow?'selected':''}>${esc(u.n)}</option>`).join('')}</select></label><span style="align-self:end"><button class="btn pri">Guardar cambios</button></span></form>`)}
  else if(k==='delok'){delItem(b.dataset.k,b.dataset.id)}
 });
 function ask(q){if(!q.trim())return;S.chat.push({a:0,t:q},{a:1,t:answer(q)});render()}
@@ -399,7 +441,19 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
  else if(f.id==='clif'){const c=CL.find(x=>x.id===f.dataset.id);if(!c)return;
   const r=await w(sb.from('clientes').update(cliRow(d)).eq('id',c.id),'el cliente');if(r.error)return;
   Object.assign(c,{n:d.rs.trim(),cuit:d.cuit.trim(),rubro:d.rubro.trim(),ct:d.ct.trim(),em:d.em.trim(),tel:d.tel.trim(),loc:d.loc.trim(),notas:d.notas.trim()});
-  V.filter(v=>v.cid===c.id).forEach(v=>v.cli=c.n);toast('Cliente guardado');render()}});
+  V.filter(v=>v.cid===c.id).forEach(v=>v.cli=c.n);toast('Cliente guardado');render()}
+ else if(f.id==='editcf'){const c=CC(f.dataset.id);if(!c)return;const em=d.em.trim();
+  if(em&&C.some(x=>x.id!==c.id&&x.em.toLowerCase()===em.toLowerCase())){toast('Ya existe otro candidato con ese email');return}
+  const sk=d.sk?d.sk.split(',').map(s=>s.trim()).filter(Boolean):[];
+  const r=await w(sb.from('candidatos').update({nombre:d.n.trim(),puesto_actual:d.role.trim()||null,empresa:d.co.trim()||null,ubicacion:d.loc.trim()||null,email:em||null,telefono:d.tel.trim()||null,anios_exp:+d.exp||0,pretension:+d.pret||0,habilidades:sk,fuente:d.src.trim()||null}).eq('id',c.id),'el candidato');if(r.error)return;
+  Object.assign(c,{n:d.n.trim(),role:d.role.trim()||'Sin clasificar — revisar CV',co:d.co.trim()||'—',loc:d.loc.trim()||'—',em,tel:d.tel.trim(),exp:+d.exp||0,pret:+d.pret||0,src:d.src.trim()||'—',sk});
+  log('actualizó los datos de '+c.n);closeAll();openCand(c.id);render();toast('Candidato actualizado')}
+ else if(f.id==='editvf'){const v=VC(f.dataset.id);if(!v)return;const btn=f.querySelector('button');btn.disabled=true;const cid=await ensureCliente(d.cli);if(!cid){btn.disabled=false;return}
+  const tags=d.tags?d.tags.split(',').map(s=>s.trim()).filter(Boolean):[];
+  const r=await w(sb.from('vacantes').update({titulo:d.t.trim(),cliente_id:cid,ubicacion:d.loc.trim()||null,banda_salarial:d.sal.trim()||null,tags,responsable_id:d.ow||null}).eq('id',v.id),'la vacante');
+  if(r.error){btn.disabled=false;return}
+  Object.assign(v,{t:d.t.trim(),cid,cli:(CL.find(x=>x.id===cid)||{}).n||d.cli.trim(),loc:d.loc.trim()||'—',sal:d.sal.trim()||'A definir',tags,ow:d.ow});
+  log('actualizó la vacante '+v.t);closeAll();toast('Vacante actualizada');render()}});
 document.addEventListener('input',e=>{const t=e.target;
  if(t.id==='q'){S.q=t.value;const p=t.selectionStart;render();const n=$('#q');n.focus();n.setSelectionRange(p,p)}
  else if(t.id==='tplb'){T[S.tpl].b=t.value;$('#tplp').value=fillT(t.value)}

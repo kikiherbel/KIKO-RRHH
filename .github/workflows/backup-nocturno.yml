@@ -1,0 +1,46 @@
+# Copias de seguridad automáticas de KIKO RRHH (gratis).
+#  - Todas las noches: copia de los datos (liviana).
+#  - Los lunes (y cuando se corre a mano): además, copia de los archivos (CVs y perfiles de puesto).
+# También cuenta como actividad: evita que Supabase Free pause el proyecto por inactividad.
+# Las copias quedan como "artifacts" privados del repositorio (Actions → la corrida → Artifacts).
+# Secretos necesarios (Settings → Secrets and variables → Actions):
+#   BACKUP_EMAIL y BACKUP_PASSWORD  → un usuario de KIKO RRHH (ver README)
+#   SUPABASE_DB_URL                 → opcional: cadena "Session pooler" para además hacer un volcado completo de la base
+name: Backup nocturno
+on:
+  schedule:
+    - cron: '0 5 * * *'      # todos los días 05:00 UTC (02:00 Argentina)
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Copia de datos y archivos
+        env:
+          SUPABASE_URL: https://lanntbkwvdzykxhlufjw.supabase.co
+          SUPABASE_KEY: sb_publishable_lO3P9qVgFiNQ8z0xz8cLhA_Q74ey4qp
+          BACKUP_EMAIL: ${{ secrets.BACKUP_EMAIL }}
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+        run: |
+          test -n "$BACKUP_EMAIL" || { echo "Falta el secreto BACKUP_EMAIL (ver README)"; exit 1; }
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ "$(date -u +%u)" != "1" ]; then export SOLO_DATOS=1; fi
+          npm install --no-save --no-package-lock @supabase/supabase-js@2
+          node scripts/backup-archivos.mjs
+      - name: Volcado completo de la base (opcional)
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$DB_URL" ]; then echo "Sin SUPABASE_DB_URL: se omite el volcado completo."; exit 0; fi
+          docker run --rm postgres:17 pg_dump "$DB_URL" --schema=public --no-owner --no-privileges --format=custom > backup/base.dump
+      - name: Guardar la copia (privada, 30 días)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiko-rrhh-backup-${{ github.run_id }}
+          path: backup/
+          retention-days: 30
