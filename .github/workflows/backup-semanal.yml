@@ -1,0 +1,27 @@
+# Copia de seguridad semanal de la base de datos de KIKO RRHH (gratis).
+# También cuenta como actividad: evita que Supabase Free pause el proyecto por inactividad.
+# Requiere el secreto SUPABASE_DB_URL (GitHub → Settings → Secrets and variables → Actions).
+name: Backup semanal
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # lunes 06:00 UTC (03:00 Argentina)
+  workflow_dispatch: {}    # permite correrlo a mano desde la pestaña Actions
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Volcar la base de datos
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          test -n "$DB_URL" || { echo "Falta el secreto SUPABASE_DB_URL"; exit 1; }
+          docker run --rm postgres:17 pg_dump "$DB_URL" --schema=public --no-owner --no-privileges --format=custom > kiko-backup.dump
+          ls -l kiko-backup.dump
+      - name: Guardar la copia (privada, 90 días)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiko-rrhh-backup-${{ github.run_id }}
+          path: kiko-backup.dump
+          retention-days: 90
