@@ -217,6 +217,15 @@ async function login(page) { await page.fill('input[name=email]', 'mb@x.com'); a
   const nPost = (await F(page)).tables.postulaciones.filter(p => p.candidato_id === 'ca3').length; const vid = await page.$eval('#addv option:nth-child(2)', o => o.value); await page.selectOption('#addv', vid); await page.click('[data-act=addv]'); await page.waitForTimeout(150); f = await F(page);
   ok(f.tables.postulaciones.filter(p => p.candidato_id === 'ca3').length === nPost + 1 && f.tables.postulaciones.some(p => p.candidato_id === 'ca3' && p.vacante_id === vid && p.columna === 0), 'Ficha: "Añadir a vacante" crea la postulación en la columna Nuevos');
   await page.keyboard.press('Escape');
+  // Buscador al agregar candidatos a una vacante
+  f = await F(page); await nav(page, 'vacante-' + f.tables.vacantes.find(v => v.estado !== 'cerrada').id); await page.click('[data-act=tab][data-t=cand]'); await page.click('[data-act=addto]'); await page.waitForSelector('#addq');
+  const antes = (await page.$$('#addl [data-act=add1]')).length;
+  await page.fill('#addq', 'ramír'); await page.waitForTimeout(80);
+  const desp = await page.$$eval('#addl b', e => e.map(x => x.textContent));
+  ok(antes >= 1 && desp.length <= antes && desp.every(n => /ram/i.test(n)), 'Vacante: el buscador filtra candidatos por nombre (sin distinguir tildes)');
+  await page.fill('#addq', 'zzzzqq'); await page.waitForTimeout(80);
+  ok((await page.textContent('#addl')).includes('No hay candidatos'), 'Vacante: buscador sin resultados lo avisa');
+  await page.keyboard.press('Escape'); await page.evaluate(() => document.querySelector('[data-act=close]')?.click());
   // Modelos Word
   await nav(page, 'plantillas'); await page.waitForTimeout(100);
   ok((await page.textContent('main')).includes('Modelos Word de VISIÓN C') && (await page.$$('[data-act=word]')).length === 6, 'Plantillas: se listan los 6 modelos Word');
