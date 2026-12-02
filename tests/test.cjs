@@ -115,6 +115,34 @@ async function login(page) { await page.fill('input[name=email]', 'mb@x.com'); a
   ok(f.tables.candidatos.find(c => c.id === 'ca1').eval_tecnica === 5, 'evaluación sistémica persiste');
   const [pop2] = await Promise.all([page.waitForEvent('popup'), page.click('[data-act=cvview]')]); ok(true, 'ver CV abre ventana'); await pop2.close();
   await page.screenshot({ path: path.join(os.tmpdir(), 'kiko-ficha.png') }); await page.keyboard.press('Escape');
+  // IA (Fase 2)
+  await page.waitForTimeout(300); f = await F(page);
+  const jj = f.tables.candidatos.find(c => c.nombre === 'Julieta Acosta');
+  ok(jj && jj.ia_estado === 'listo' && jj.area === 'Administración' && jj.puesto_actual === 'Analista (IA)' && f.calls.some(c => c.t === 'fn'), 'IA: al cargar un CV se procesa solo y completa la ficha');
+  await nav(page, 'candidatos'); await page.waitForTimeout(100);
+  await page.selectOption('[data-f=area]', 'Administración'); await page.waitForTimeout(80);
+  ok((await page.textContent('#rc')).startsWith('1 de'), 'IA: filtro por área');
+  await page.selectOption('[data-f=area]', '');
+  await page.fill('#q', 'mermelada'); await page.waitForTimeout(800);
+  ok((await page.textContent('#rc')).startsWith('1 de') && (await page.textContent('main')).includes('Julieta'), 'IA: la búsqueda encuentra texto que solo está dentro del CV');
+  await page.fill('#q', ''); await page.waitForTimeout(500);
+  await page.click('[data-act=cand][data-c="' + jj.id + '"]');
+  ok((await page.textContent('#drawer')).includes('Lectura con IA') && (await page.textContent('#drawer')).includes('Perfil administrativo de prueba.'), 'IA: la ficha muestra la lectura (área, resumen, títulos)');
+  await page.waitForTimeout(500); await page.screenshot({ path: path.join(os.tmpdir(), 'kiko-ia-ficha.png') });
+  await page.keyboard.press('Escape');
+  ok((await page.textContent('main')).includes('Analizar con IA (1)'), 'IA: botón para analizar los CVs ya cargados sin lectura');
+  await page.screenshot({ path: path.join(os.tmpdir(), 'kiko-ia-lista.png') });
+  await page.click('[data-act=iaall]'); await page.waitForTimeout(500); f = await F(page);
+  ok(f.tables.candidatos.find(c => c.id === 'ca1').ia_estado === 'listo', 'IA: "Analizar con IA" procesa los pendientes');
+  await page.click('[data-act=cand][data-c="ca2"]'); await page.evaluate(() => { window.__FAKE.iaFail = true; });
+  await page.setInputFiles('#cvfile', { name: 'ramiro.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 r') }); await page.waitForTimeout(600);
+  ok((await page.textContent('#toast')).includes('IA:') && (await page.textContent('#drawer')).includes('IA: no se pudo leer'), 'IA: si falla, se avisa y se ve el estado de error');
+  await page.evaluate(() => { window.__FAKE.iaFail = false; }); await page.click('[data-act=iaone]'); await page.waitForTimeout(500); f = await F(page);
+  ok(f.tables.candidatos.find(c => c.id === 'ca2').ia_estado === 'listo' && (await page.textContent('#drawer')).includes('Perfil administrativo'), 'IA: se puede reintentar');
+  await page.keyboard.press('Escape');
+  await page.setInputFiles('#bulk', [{ name: 'CV_maria_lopez.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 a') }, { name: 'cv juan perez.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('docx') }]); await page.waitForTimeout(900); f = await F(page);
+  const bulk = f.tables.candidatos.filter(c => c.fuente === 'Carga masiva');
+  ok(bulk.length === 2 && bulk.every(c => c.nombre.startsWith('Nombre Corregido') && c.ia_estado === 'listo') && f.calls.filter(c => c.t === 'candidatos' && c.op === 'insert' && c.p && c.p.nombre_auto === true).length === 2, 'IA: carga masiva (nombre del archivo marcado como automático y corregido por la IA)');
   // evento y plantilla
   await nav(page, 'calendario'); await page.click('[data-act=newev]'); await page.fill('#evf [name=t]', 'Reunión cliente'); await page.click('#evf button'); await page.waitForTimeout(100); f = await F(page);
   ok(f.tables.eventos.some(e => e.titulo === 'Reunión cliente' && e.tipo === 'entrevista'), 'actividad de calendario guardada');
@@ -180,7 +208,7 @@ async function login(page) { await page.fill('input[name=email]', 'mb@x.com'); a
   await page.waitForTimeout(150); ok(!(await page.textContent('main')).includes('Todavía no descargaste'), 'tras descargar se oculta el recordatorio');
   // logout
   await page.click('[data-act=logout]'); await page.waitForSelector('#lf'); ok(true, 'cerrar sesión vuelve al login');
-  errs = errs.filter(e => !e.includes('fallo simulado'));
+  errs = errs.filter(e => !e.includes('fallo simulado') && !e.includes('La IA está saturada'));
   ok(errs.length === 0, 'sin errores de consola/página' + (errs.length ? ': ' + errs.join(' | ') : ''));
   // ===== Escenario base vacía =====
   ({ page, errs } = await open(browser, true)); await login(page);

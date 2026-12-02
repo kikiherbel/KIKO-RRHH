@@ -38,5 +38,20 @@ Configuración (una sola vez):
 ## Pruebas
 `node tests/test.cjs` (requiere `playwright`): recorre la app contra una base simulada (`tests/fake-supabase.js`). No reemplaza probar con Supabase real.
 
-## Pendiente (Fase 2 y 3)
-IA para leer y clasificar CVs, asistente real (vía función serverless para no exponer la API key), integración con portales.
+## Fase 2: lectura y clasificación de CVs con IA
+Al cargar un CV (individual o masivo) o con el botón "Analizar con IA", una función de Supabase (`supabase/functions/procesar-cv`) lee el archivo (PDF o Word .docx) con Claude y completa la ficha: puesto, empresa, localidad, años de experiencia, habilidades, títulos, **área**, nivel y un resumen. No pisa lo que el equipo ya cargó; solo completa lo vacío (y corrige el nombre cuando salió del nombre del archivo en una carga masiva). La búsqueda de la Base de CVs ahora también encuentra texto que está dentro del CV.
+
+Activación (una sola vez):
+1. **Anthropic:** crear cuenta en console.anthropic.com, cargar crédito (con USD 5 alcanza para miles de CVs), definir un **límite de gasto mensual** y crear una API key.
+2. **Base de datos:** pegar `supabase/03_ia_cvs.sql` en el SQL Editor y ejecutarlo.
+3. **Función:** Supabase → Edge Functions → *Deploy a new function* (editor del panel) → nombre exacto `procesar-cv` → pegar el contenido de `supabase/functions/procesar-cv/index.ts` → Deploy. Dejar activada la verificación de JWT.
+4. **Clave:** Supabase → Edge Functions → Secrets → agregar `ANTHROPIC_API_KEY` con la key del paso 1. Opcionales: `ANTHROPIC_MODEL` (por defecto `claude-haiku-5-5`) y `MAX_CVS_POR_DIA` (por defecto 300).
+5. **Probar:** cargar un CV en PDF desde Base de CVs; en unos segundos la ficha se completa.
+
+Costo orientativo con Haiku 5.5: unos USD 0,001–0,002 por CV de 2 páginas (precios publicados: USD 0,10 por millón de tokens de entrada y 0,50 de salida; un PDF consume ~3.000–4.600 tokens por página).
+Límites: archivos de hasta 5 MB; Word antiguo (.doc) no se lee (guardar como .docx o PDF); PDFs escaneados como imagen se leen pero con menos precisión.
+
+**Datos personales:** al analizar, el contenido del CV se envía a la API de Anthropic. Conviene reflejarlo en la política de privacidad / consentimiento de los candidatos (Ley 25.326).
+
+## Pendiente
+Asistente real (vía la misma función-proxy, para no exponer la clave), integración con portales de empleo, recepción de CVs por email y link público de postulación, cambio y recuperación de contraseña.

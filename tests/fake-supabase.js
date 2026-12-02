@@ -62,6 +62,17 @@ export function createClient() {
       async signOut() { F.session = null; return { error: null }; },
       onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; },
     },
+    functions: { async invoke(name, { body }) {
+      F.calls.push({ t: 'fn', op: name, p: body }); await new Promise(r => setTimeout(r, 30));
+      const c = tbl('candidatos').find(r => r.id === body.candidato_id);
+      if (!c) return { data: null, error: { message: 'Candidato no encontrado' } };
+      if (F.iaFail) { c.ia_estado = 'error'; c.ia_error = 'La IA está saturada'; return { data: null, error: { message: 'Edge Function returned a non-2xx status code', context: { json: async () => ({ ok: false, error: 'La IA está saturada' }) } } }; }
+      Object.assign(c, { area: 'Administración', nivel: 'Administrativo/Analista', resumen_ia: 'Perfil administrativo de prueba.', titulos: ['Tec. Administrativa'], cv_texto: 'experiencia en mermelada artesanal', ia_estado: 'listo', ia_error: null });
+      if (!c.puesto_actual) c.puesto_actual = 'Analista (IA)';
+      if (c.nombre_auto) { c.nombre = 'Nombre Corregido ' + c.id.slice(0, 4); c.nombre_auto = false; }
+      return { data: { ok: true, estado: 'listo' }, error: null };
+    } },
+    async rpc(fn, { q }) { return { data: tbl('candidatos').filter(c => c.organizacion_id === F.org && JSON.stringify(c).toLowerCase().includes(q.toLowerCase())).map(c => c.id), error: null }; },
     storage: { from: b => ({
       async upload(path, file) { F.files[b + '/' + path] = file.size; F.calls.push({ t: 'storage', op: 'upload', p: b + '/' + path }); if (!path.startsWith(F.org + '/')) return { error: { message: 'RLS storage' } }; return { data: { path }, error: null }; },
       async download(path) { const k = b + '/' + path; if (!(k in F.files)) return { data: null, error: { message: 'no existe' } }; return { data: new Blob(['contenido de ' + path]), error: null }; },
