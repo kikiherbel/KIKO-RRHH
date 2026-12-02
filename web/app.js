@@ -1,5 +1,6 @@
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import {SUPABASE_URL,SUPABASE_KEY,IA_ENABLED} from './config.js';
+import {completarDocx,armarReemplazos} from './docx-fill.js';
 {
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -70,6 +71,7 @@ async function loadAll(){
  for(const k of Object.keys(T))delete T[k];
  if(!pl.length){try{await sb.from('plantillas').insert(Object.entries(DEFT).map(([k,x])=>({clave:k,nombre:x.n,cuerpo:x.b})))}catch(e){console.error(e)}Object.entries(DEFT).forEach(([k,x])=>{T[k]={n:x.n,b:x.b}})}
  else pl.forEach(p=>{T[p.clave]={n:p.nombre,b:p.cuerpo}});
+ ['perfil','oferta','terna'].forEach(k=>delete T[k]);/* reemplazadas por los modelos Word de Visión C */
  if(!T[S.tpl])S.tpl=Object.keys(T)[0];
  if(!VC(S.tv))S.tv=V[0]?.id||'';
 }
@@ -206,7 +208,7 @@ async function refresh(){if(!S.user||S.loading||pending>0||document.hidden)retur
  try{await loadAll();render()}catch(e){console.error(e)}}
 
 /* ---------- Estado ---------- */
-let S={user:null,org:null,rol:'',orgName:'',loading:false,err:'',em:'',tab:'cand',q:'',f:{loc:'',src:'',sk:'',area:''},tpl:'desc',tv:'',wk:0,chat:[],cand:null};
+let S={user:null,org:null,rol:'',orgName:'',loading:false,err:'',em:'',tab:'cand',q:'',f:{loc:'',src:'',sk:'',area:''},tpl:'desc',tv:'',tc:'',wk:0,chat:[],cand:null};
 const U=id=>USERS.find(u=>u.id===id)||{id:'',n:'Sin asignar',r:''};
 const VC=id=>V.find(v=>v.id===id);const CC=id=>C.find(c=>c.id===id);
 const fitAvg=c=>(c.fit.tec+c.fit.cul+c.fit.rel+c.fit.pot)/4;
@@ -268,6 +270,7 @@ function vacante(id){const v=VC(id);if(!v)return `<p>Vacante no encontrada. <a h
  <section class="card"><h3>Embudo</h3>${STAGES.map((s,i)=>{const n=apps.filter(a=>a.s>=i).length;return `<div class="brow"><span>${s}</span><div class="bar"><i style="width:${apps.length?n/apps.length*100:0}%"></i></div><b>${n}</b></div>`}).join('')}</section>
  <section class="card"><h3>Condiciones comerciales</h3><p class="small">Honorarios: 1 sueldo bruto de la posición.<br>30% de activación al inicio · 70% contra incorporación.<br>Garantía de 60 a 90 días · reapertura sin costo dentro de los 60 días.</p></section></div>`;
  else if(S.tab==='perfil')body=`<section class="card"><h3>Perfil de puesto</h3>${v.pp?`<div class="row" style="margin-top:10px"><span class="pill tl">${esc(v.pp.name)}</span><button class="btn sm" data-act="ppview" data-v="${id}">Ver / descargar</button><button class="btn sm" data-act="ppdel" data-v="${id}">Quitar</button></div>`:'<p class="mute">Todavía no hay un perfil de puesto cargado.</p>'}
+  <div class="row" style="margin-top:10px"><button class="btn sm" data-act="wordv" data-k="perfil" data-v="${id}">Descargar modelo de Perfil de Puesto completado con esta vacante</button></div>
  <label class="l" style="margin-top:14px">${v.pp?'Reemplazar archivo':'Subir perfil de puesto'} (PDF o Word)<input type="file" id="ppfile" accept=".pdf,.doc,.docx"></label><p class="note">Se guarda en la nube y lo ven todas las consultoras de la organización. Máximo 10 MB.</p></section>`;
  else if(S.tab==='pub')body=`<section class="card"><h3>Publicar en portales</h3><p class="mute small">Elegí dónde publicar. El aviso se arma con la plantilla "Descripción de vacante".</p>
  <table class="stack"><thead><tr><th>Portal</th><th>Estado</th><th>Postulantes</th><th></th></tr></thead><tbody>${PORTALS.map(p=>{const on=v.pub[p];const n=C.filter(c=>A.some(a=>a.v===id&&a.c===c.id)&&p.startsWith(c.src.split(' ')[0])).length;return `<tr><td><b>${p}</b></td><td>${on?'<span class="pill pub">Publicado</span>':'<span class="pill">No publicado</span>'}</td><td>${on?n:'—'}</td><td><button class="btn sm ${on?'':'pri'}" data-act="pub" data-v="${id}" data-p="${esc(p)}">${on?'Despublicar':'Publicar'}</button></td></tr>`}).join('')}</tbody></table>
@@ -323,8 +326,25 @@ function calendario(){const m=monday(S.wk);const days=[0,1,2,3,4].map(i=>{const 
 function fillT(b){const v=VC(S.tv)||V[0]||{t:'[puesto]',cli:'[cliente]',loc:'[ubicación]',sal:'[salario]',id:''};const c=CC(A.find(a=>a.v===v.id&&a.s>=4)?.c)||C[0]||{n:'[candidato]'};
  const m={puesto:v.t,cliente:v.cli,ubicacion:v.loc,salario:v.sal,link:'visionc.com.ar/postular/'+v.id,consultora:U(S.user).n,candidato:c.n,ciudad:v.loc.split(/[,(]/)[0].trim(),fecha:day(0).toLocaleDateString('es-AR',{day:'numeric',month:'long',year:'numeric'})};
  return b.replace(/{{(\w+)}}/g,(x,k)=>m[k]??x)}
+const WORDS=[['perfil','Perfil de Puesto','Define el norte de la búsqueda con el cliente (Etapa 01).'],['telefonica','Entrevista Telefónica','Guía del primer contacto / screening.'],['competencias','Entrevista de Competencias','Modelo SARCA y mirada sistémica.'],['terna','Presentación de Candidatos','Informe de la terna para el cliente (Etapa 04).'],['oferta','Carta Oferta','Propuesta de incorporación.'],['onboarding','Onboarding Activo','Inducción y acompañamiento de los primeros 45 días.']];
+async function descargarWord(k,completo){const m=WORDS.find(x=>x[0]===k);if(!m)return;
+ try{const r=await fetch('./plantillas/'+k+'.docx');if(!r.ok)throw new Error('no se encontró el modelo');const buf=await r.arrayBuffer();
+  let blob;if(completo){const v=VC(S.tv)||V[0],cl=v&&CL.find(c=>c.id===v.cid),c=S.tc?CC(S.tc):null,hoy=day(0),f2=d=>d.toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric'});
+   const d={puesto:v?.t,cliente:cl?.n||(v&&v.cli!=='Sin cliente'?v.cli:''),cuit:cl?.cuit,rubro:cl?.rubro,ubicacion:v&&v.loc!=='—'?v.loc:'',ciudad:v&&v.loc!=='—'?v.loc.split(/[,(]/)[0].trim():'',salario:v?.sal,
+    consultora:U(S.user).n!=='Sin asignar'?U(S.user).n:'',contacto:cl?[cl.ct,cl.em,cl.tel].filter(Boolean).join(', '):'',candidato:c?.n,contactoCand:c?[c.em,c.tel].filter(Boolean).join(' · '):'',
+    hoy:f2(hoy),fechaLarga:hoy.toLocaleDateString('es-AR',{day:'numeric',month:'long',year:'numeric'}),apertura:v&&v.st!=='Cerrada'?f2(day(-v.open)):''};
+   blob=await completarDocx(buf,armarReemplazos(k,d),zip)}else blob=new Blob([buf]);
+  const nm=('Vision C - '+m[1]+((completo&&VC(S.tv))?' - '+safeN(VC(S.tv).t):'')).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7e]/g,'')+'.docx',a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([blob],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}));a.download=nm;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);toast('Descargado: '+nm)}
+ catch(e){toast('No se pudo preparar el Word: '+(e.message||e))}}
+function wordSel(){const vs=V.map(v=>`<option value="${v.id}" ${(S.tv||V[0]?.id)===v.id?'selected':''}>${esc(v.t)} — ${esc(v.cli)}</option>`).join('');
+ return `<label class="small">Vacante <select data-act="tv" style="width:auto;margin-left:6px">${vs||'<option value="">(no hay vacantes)</option>'}</select></label> <label class="small">Candidato/a <select data-act="tc" style="width:auto;margin-left:6px"><option value="">— ninguno —</option>${C.map(c=>`<option value="${c.id}" ${S.tc===c.id?'selected':''}>${esc(c.n)}</option>`).join('')}</select></label>`}
 function plantillas(){const t=T[S.tpl];
  return `<div class="top"><h1>Plantillas</h1><button class="btn" data-act="newtpl">Nueva plantilla</button></div>
+ <section class="card" style="margin-bottom:16px"><h2>Modelos Word de VISIÓN C</h2><p class="mute small" style="margin:4px 0 10px">Elegí la vacante (y el candidato si corresponde) y descargá el modelo con los datos ya completados. Lo que falta lo completás en Word. Los demás campos quedan como en el modelo original.</p>
+ <div class="row" style="margin-bottom:10px;gap:14px;flex-wrap:wrap">${wordSel()}</div>
+ ${WORDS.map(m=>`<div class="row" style="justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line,#e5e5e5);flex-wrap:wrap"><div><b>${m[1]}</b><div class="small mute">${m[2]}</div></div><div class="row" style="gap:6px"><button class="btn sm pri" data-act="word" data-k="${m[0]}">Descargar completado</button><button class="btn sm" data-act="wordb" data-k="${m[0]}">En blanco</button></div></div>`).join('')}</section>
+ <h2 style="margin:6px 0 10px">Textos rápidos (avisos y mails)</h2>
  <div class="grid" style="grid-template-columns:minmax(0,240px) minmax(0,1fr)"><div class="card" style="display:flex;flex-direction:column;gap:6px">${Object.entries(T).map(([k,x])=>`<button class="chip ${S.tpl===k?'on':''}" style="text-align:left;border-radius:10px;padding:10px 12px" data-act="tpl" data-k="${k}">${esc(x.n)}</button>`).join('')}</div>
  <div class="card" style="display:flex;flex-direction:column;gap:12px"><div class="row" style="justify-content:space-between"><h2>${esc(t.n)}</h2><label class="small">Completar con <select data-act="tv" style="width:auto;margin-left:6px">${V.map(v=>`<option value="${v.id}" ${S.tv===v.id?'selected':''}>${esc(v.t)}</option>`).join('')}</select></label></div>
  <label class="l">Plantilla (variables entre {{ }})<textarea id="tplb" style="min-height:180px">${esc(t.b)}</textarea></label>
@@ -411,6 +431,9 @@ document.addEventListener('click',e=>{
  else if(k==='sk'){S.f.sk=S.f.sk===b.dataset.s?'':b.dataset.s;render()}
  else if(k==='wk'){S.wk=b.dataset.d==='0'?0:S.wk+ +b.dataset.d;render()}
  else if(k==='tpl'){S.tpl=b.dataset.k;render()}
+ else if(k==='word'){descargarWord(b.dataset.k,true)}
+ else if(k==='wordb'){descargarWord(b.dataset.k,false)}
+ else if(k==='wordv'){S.tv=b.dataset.v;descargarWord(b.dataset.k,true)}
  else if(k==='copy'){navigator.clipboard?.writeText($('#tplp').value).then(()=>toast('Texto copiado'),()=>toast('No se pudo copiar: seleccioná el texto y copiá'))}
  else if(k==='csv'){const rows=[['busqueda','cliente','etapa','candidatos','en_terna','dias']].concat(V.map(v=>{const a=A.filter(x=>x.v===v.id);return[v.t,v.cli,PHASES[v.ph-1],a.length,a.filter(x=>x.s>=4).length,-v.open]}));navigator.clipboard?.writeText(rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n')).then(()=>toast('CSV copiado: pegalo en Excel o Sheets'),()=>toast('No se pudo copiar'))}
  else if(k==='pub'){const v=VC(b.dataset.v),p=b.dataset.p;v.pub[p]=!v.pub[p];if(v.pub[p]&&v.st==='Borrador')v.st='Publicada';w(sb.from('vacantes').update({portales:v.pub,estado:STK[v.st]}).eq('id',v.id),'la publicación');log((v.pub[p]?'publicó ':'despublicó ')+v.t+' en '+p);toast(v.pub[p]?'Publicado en '+p+' (simulado)':'Despublicado de '+p);render()}
@@ -491,6 +514,7 @@ document.addEventListener('change',async e=>{const t=e.target;
  else if(t.dataset.act==='phase'){VC(t.dataset.v).ph=+t.value;w(sb.from('vacantes').update({etapa:+t.value}).eq('id',t.dataset.v),'la etapa');render()}
  else if(t.dataset.act==='vst'){const v=VC(t.dataset.v);v.st=t.value;w(sb.from('vacantes').update({estado:STK[v.st],fecha_cierre:v.st==='Cerrada'?iso(day(0)):null}).eq('id',v.id),'el estado');log('cambió el estado de '+v.t+' a '+v.st);render()}
  else if(t.dataset.act==='tv'){S.tv=t.value;render()}
+ else if(t.dataset.act==='tc'){S.tc=t.value;render()}
  else if(t.dataset.fit){const c=CC(S.cand);w(sb.from('candidatos').update({eval_tecnica:c.fit.tec,eval_cultural:c.fit.cul,eval_relacional:c.fit.rel,eval_potencial:c.fit.pot}).eq('id',c.id),'la evaluación');render();if(S.cand)openCand(S.cand)}
  else if(t.id==='tplb'){w(sb.from('plantillas').update({cuerpo:t.value}).eq('clave',S.tpl),'la plantilla')}
  else if(t.id==='ppfile'){await setPP(route().slice(8),t.files[0]);t.value=''}

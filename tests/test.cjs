@@ -147,7 +147,7 @@ async function login(page) { await page.fill('input[name=email]', 'mb@x.com'); a
   // evento y plantilla
   await nav(page, 'calendario'); await page.click('[data-act=newev]'); await page.fill('#evf [name=t]', 'Reunión cliente'); await page.click('#evf button'); await page.waitForTimeout(100); f = await F(page);
   ok(f.tables.eventos.some(e => e.titulo === 'Reunión cliente' && e.tipo === 'entrevista'), 'actividad de calendario guardada');
-  await nav(page, 'plantillas'); await page.fill('#tplb', 'Texto nuevo {{puesto}}'); await page.click('[data-act=tpl][data-k=oferta]'); await page.waitForTimeout(100); f = await F(page);
+  await nav(page, 'plantillas'); await page.fill('#tplb', 'Texto nuevo {{puesto}}'); await page.click('[data-act=tpl][data-k=contacto]'); await page.waitForTimeout(100); f = await F(page);
   ok(f.tables.plantillas.find(p => p.clave === 'desc').cuerpo === 'Texto nuevo {{puesto}}', 'editar plantilla persiste al salir del campo');
   // actividad
   ok(f.tables.actividad.length > 5, 'se registra la actividad (' + f.tables.actividad.length + ' entradas)');
@@ -207,6 +207,13 @@ async function login(page) { await page.fill('input[name=email]', 'mb@x.com'); a
   ok(dl.suggestedFilename().endsWith('.zip') && /No errors/.test(lst) && /datos\.json/.test(lst) && /candidatos\.csv/.test(lst) && /cvs\/Julieta Acosta/.test(lst), 'copia ZIP válida con datos, CSV y CVs');
   const csvTxt = cp.execSync('unzip -p ' + zp + ' candidatos.csv').toString(); ok(csvTxt.startsWith('\ufeffnombre;email;') && csvTxt.includes('Julieta Acosta'), 'candidatos.csv abre bien en Excel (BOM, separador ;)');
   await page.waitForTimeout(150); ok(!(await page.textContent('main')).includes('Todavía no descargaste'), 'tras descargar se oculta el recordatorio');
+  // Modelos Word
+  await nav(page, 'plantillas'); await page.waitForTimeout(100);
+  ok((await page.textContent('main')).includes('Modelos Word de VISIÓN C') && (await page.$$('[data-act=word]')).length === 6, 'Plantillas: se listan los 6 modelos Word');
+  { const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=word][data-k=oferta]')]); const fp = path.join(os.tmpdir(), 'kiko-oferta.docx'); await dl.saveAs(fp);
+    const b = fs.readFileSync(fp); ok(dl.suggestedFilename().endsWith('.docx') && b.slice(0, 2).toString() === 'PK' && b.includes('word/document.xml'), 'Plantillas: descarga el Word completado (.docx válido)'); }
+  { const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=wordb][data-k=perfil]')]); ok(dl.suggestedFilename().includes('Perfil de Puesto') && dl.suggestedFilename().endsWith('.docx'), 'Plantillas: descarga el modelo en blanco'); }
+  await nav(page, 'vacante-v1'); await page.click('[data-act=tab][data-t=perfil]').catch(() => {}); await page.waitForTimeout(80);
   // logout
   await page.click('[data-act=logout]'); await page.waitForSelector('#lf'); ok(true, 'cerrar sesión vuelve al login');
   errs = errs.filter(e => !e.includes('fallo simulado') && !e.includes('La IA está saturada'));
