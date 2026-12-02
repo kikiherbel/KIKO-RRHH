@@ -65,6 +65,7 @@ async function loadAll(){
   fit:{tec:c.eval_tecnica||3,cul:c.eval_cultural||3,rel:c.eval_relacional||3,pot:c.eval_potencial||3},notes:cN[c.id]||[],hist:[{d:dOff(c.created_at),t:'Ingresó a la base vía '+(c.fuente||'carga manual')}],cv:c.cv_path?{path:c.cv_path,name:c.cv_nombre||'CV'}:null})));
  A.length=0;A.push(...po.map(p=>({id:p.id,c:p.candidato_id,v:p.vacante_id,s:p.columna,d:Math.max(0,-dOff(p.movido_en))})));
  E.length=0;E.push(...ev.map(x=>{const t=new Date(x.inicio);return{id:x.id,d:iso(t),h:pad(t.getHours())+':'+pad(t.getMinutes()),t:x.titulo,k:KL[x.tipo]||'ent',who:x.responsable_id,v:x.vacante_id||''}}));
+ for(let i=A.length-1;i>=0;i--)if(!CC(A[i].c)||!VC(A[i].v))A.splice(i,1);
  ACT.length=0;ACT.push(...ac.map(a=>({d:dOff(a.created_at),u:a.usuario_id,t:a.texto})));
  for(const k of Object.keys(T))delete T[k];
  if(!pl.length){try{await sb.from('plantillas').insert(Object.entries(DEFT).map(([k,x])=>({clave:k,nombre:x.n,cuerpo:x.b})))}catch(e){console.error(e)}Object.entries(DEFT).forEach(([k,x])=>{T[k]={n:x.n,b:x.b}})}
@@ -106,6 +107,21 @@ async function backup(){toast('Preparando la copia…');
   for(const t of['perfiles','clientes','vacantes','candidatos','postulaciones','notas','eventos','actividad','plantillas'])out[t]=await fetchAll(t,t==='candidatos'?CAND_COLS+',cv_texto':'*');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:'application/json'}));a.download='kiko-rrhh-copia-'+iso(day(0))+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Copia descargada')}
  catch(e){toast('No se pudo exportar: '+(e.message||e))}}
+/* Eliminar (con confirmación) */
+const askDel=(what,kind,id,extra='')=>modal(`<div class="row"><h2>Eliminar ${what}</h2><button class="x" data-act="close" aria-label="Cerrar">×</button></div><p>${extra}Esta acción no se puede deshacer.</p><div class="row"><button class="btn" data-act="close">Cancelar</button><button class="btn pri" data-act="delok" data-k="${kind}" data-id="${id}">Eliminar</button></div>`);
+async function delItem(kind,id){
+ if(kind==='cli'){const c=CL.find(x=>x.id===id);if(!c)return;
+  if(V.some(v=>v.cid===id)){closeAll();toast('Para eliminar el cliente, primero eliminá o reasigná sus vacantes');return}
+  const r=await w(sb.from('clientes').delete().eq('id',id),'el cliente');if(r.error)return;
+  CL.splice(CL.indexOf(c),1);log('eliminó el cliente '+c.n);closeAll();toast('Cliente eliminado');go('clientes');render()}
+ else if(kind==='vac'){const v=VC(id);if(!v)return;
+  const r=await w(sb.from('vacantes').delete().eq('id',id),'la vacante');if(r.error)return;
+  V.splice(V.indexOf(v),1);for(let i=A.length-1;i>=0;i--)if(A[i].v===id)A.splice(i,1);E.forEach(e=>{if(e.v===id)e.v=''});
+  if(v.pp)sb.storage.from('perfiles').remove([v.pp.path]);log('eliminó la vacante '+v.t);closeAll();toast('Vacante eliminada');go('vacantes');render()}
+ else if(kind==='cand'){const c=CC(id);if(!c)return;
+  const r=await w(sb.from('candidatos').delete().eq('id',id),'el candidato');if(r.error)return;
+  C.splice(C.indexOf(c),1);for(let i=A.length-1;i>=0;i--)if(A[i].c===id)A.splice(i,1);
+  if(c.cv)sb.storage.from('cvs').remove([c.cv.path]);log('eliminó al candidato '+c.n);closeAll();toast('Candidato eliminado');render()}}
 /* Sesión */
 async function enter(user){
  S.loading=true;render();
@@ -204,7 +220,7 @@ function vacante(id){const v=VC(id);if(!v)return `<p>Vacante no encontrada. <a h
  return `<a href="#vacantes" class="small">← Vacantes</a><div class="card vhead"><span class="av lg" style="background:var(--navy)">${esc(ini(v.cli))}</span><div style="flex:1">
  <div class="row"><h1>${esc(v.t)}</h1>${stPill(v.st)}<span class="pill tl">Etapa ${v.ph}: ${PHASES[v.ph-1]}</span><span class="pill">${AV(U(v.ow).n).replace('class="av "','class="av" style="width:18px;height:18px;font-size:8px;background:'+avc(U(v.ow).n)+'"')}${esc(U(v.ow).n)}</span></div>
  <div class="meta"><span style="width:110px">${phaseBar(v)}</span><span>🏢 ${v.cid?`<a href="#cliente-${v.cid}">${esc(v.cli)}</a>`:esc(v.cli)}</span><span>📍 ${esc(v.loc)}</span><span><b>${esc(v.sal)}</b></span></div>
- <div class="row" style="margin-top:12px"><label class="small">Avanzar etapa <select data-act="phase" data-v="${id}" style="width:auto;max-width:100%;margin-left:6px">${PHASES.map((p,i)=>`<option value="${i+1}" ${v.ph===i+1?'selected':''}>${i+1}. ${p}</option>`).join('')}</select></label><label class="small">Estado <select data-act="vst" data-v="${id}" style="width:auto;max-width:100%;margin-left:6px">${['Borrador','Publicada','Confidencial','Cerrada'].map(s=>`<option ${v.st===s?'selected':''}>${s}</option>`).join('')}</select></label></div></div></div>
+ <div class="row" style="margin-top:12px"><label class="small">Avanzar etapa <select data-act="phase" data-v="${id}" style="width:auto;max-width:100%;margin-left:6px">${PHASES.map((p,i)=>`<option value="${i+1}" ${v.ph===i+1?'selected':''}>${i+1}. ${p}</option>`).join('')}</select></label><label class="small">Estado <select data-act="vst" data-v="${id}" style="width:auto;max-width:100%;margin-left:6px">${['Borrador','Publicada','Confidencial','Cerrada'].map(s=>`<option ${v.st===s?'selected':''}>${s}</option>`).join('')}</select></label><button class="btn sm" data-act="askdel" data-k="vac" data-id="${id}" style="margin-left:auto">Eliminar vacante</button></div></div></div>
  <div class="tabs">${tabs.map(([k,l,n])=>`<button class="${S.tab===k?'on':''}" data-act="tab" data-t="${k}">${l}${n!=null?` <span class="cnt">${n}</span>`:''}</button>`).join('')}</div>${body}`}
 
 function ccard(a){const c=CC(a.c);return `<div class="cc" draggable="true" data-a="${A.indexOf(a)}">${AV(c.n)}<div><button class="n" data-act="cand" data-c="${c.id}">${esc(c.n)}</button><div class="r">${esc(c.role)}</div><div class="r">@ ${esc(c.co)}</div></div>
@@ -235,7 +251,7 @@ function clientes(){
 function cliente(id){const c=CL.find(x=>x.id===id);if(!c)return `<p>Cliente no encontrado. <a href="#clientes">Volver</a></p>`;
  const vs=V.filter(v=>v.cid===id),act=vs.filter(v=>v.st!=='Cerrada'),his=vs.filter(v=>v.st==='Cerrada');
  const li=v=>`<div class="row" style="flex-wrap:nowrap;justify-content:space-between;margin-top:10px"><span><a href="#vacante-${v.id}"><b>${esc(v.t)}</b></a><br><span class="mute small">${esc(v.loc)} · ${A.filter(a=>a.v===v.id).length} candidatos</span></span>${stPill(v.st)}</div>`;
- return `<a href="#clientes" class="small">← Clientes</a><div class="top"><div class="row"><span class="av lg" style="background:var(--navy)">${esc(ini(c.n))}</span><h1>${esc(c.n)}</h1></div><button class="btn pri" data-act="newvac" data-cid="${id}">Nueva vacante</button></div>
+ return `<a href="#clientes" class="small">← Clientes</a><div class="top"><div class="row"><span class="av lg" style="background:var(--navy)">${esc(ini(c.n))}</span><h1>${esc(c.n)}</h1></div><div class="row"><button class="btn" data-act="askdel" data-k="cli" data-id="${id}">Eliminar cliente</button><button class="btn pri" data-act="newvac" data-cid="${id}">Nueva vacante</button></div></div>
  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))">
  <section class="card"><h3>Datos del cliente</h3><form id="clif" data-id="${id}" class="f2" style="margin-top:10px">${cliForm(c)}<span style="align-self:end"><button class="btn pri">Guardar cambios</button></span></form></section>
  <section class="card"><h3>Vacantes actuales <span class="cnt">${act.length}</span></h3>${act.map(li).join('')||'<p class="mute">No hay vacantes abiertas.</p>'}</section>
@@ -297,7 +313,8 @@ function openCand(id){const c=CC(id);S.cand=id;const d=$('#drawer');const a=A.fi
  <section><h3>CV</h3>${c.cv?`<p class="small" style="margin:6px 0">${esc(c.cv.name)}</p><button class="btn sm" data-act="cvview" data-c="${c.id}">Ver / descargar CV</button>`:'<p class="mute small">Sin archivo de CV.</p>'}<label class="l" style="margin-top:8px">${c.cv?'Reemplazar CV':'Adjuntar CV'} (PDF o Word)<input type="file" id="cvfile" data-c="${c.id}" accept=".pdf,.doc,.docx"></label></section>
  <section style="display:flex;flex-direction:column;gap:8px"><h3>Notas</h3><textarea id="cnote" style="min-height:80px" placeholder="Impresiones de la entrevista…"></textarea><button class="btn sm pri" data-act="cnote" style="align-self:flex-start">Agregar nota</button>${c.notes.map(n=>`<div class="ev"><b>${esc(U(n.u).n)} · ${ago(n.d)}</b>${esc(n.t)}</div>`).join('')}</section>
  <section style="display:flex;flex-direction:column;gap:8px"><button class="btn" data-act="ai-sum" style="align-self:flex-start">${ic('asistente')}Resumir con Claude</button><div id="aisum"></div></section>
- <section><h3>Historial</h3>${c.hist.map(h=>`<p class="small mute" style="margin:4px 0">${ago(h.d)} · ${esc(h.t)}</p>`).join('')}</section>`;
+ <section><h3>Historial</h3>${c.hist.map(h=>`<p class="small mute" style="margin:4px 0">${ago(h.d)} · ${esc(h.t)}</p>`).join('')}</section>
+ <section><button class="btn sm" data-act="askdel" data-k="cand" data-id="${c.id}">Eliminar candidato</button></section>`;
  d.classList.add('on');$('#ov').classList.add('on')}
 function closeAll(){$('#drawer').classList.remove('on');$('#modal').classList.remove('on');$('#ov').classList.remove('on');S.cand=null}
 function modal(h){const m=$('#modal');m.innerHTML=h;m.classList.add('on');$('#ov').classList.add('on')}
@@ -356,6 +373,8 @@ document.addEventListener('click',e=>{
  else if(k==='ppdel'){delPP(b.dataset.v)}
  else if(k==='cvview'){openFile('cvs',CC(b.dataset.c)?.cv)}
  else if(k==='backup'){backup()}
+ else if(k==='askdel'){const m={cli:['cliente',''],vac:['vacante','Se eliminan también sus candidatos asignados, sus notas y el perfil de puesto. '],cand:['candidato','Se eliminan también su CV, sus notas y sus postulaciones. ']}[b.dataset.k];askDel(m[0],b.dataset.k,b.dataset.id,m[1])}
+ else if(k==='delok'){delItem(b.dataset.k,b.dataset.id)}
 });
 function ask(q){if(!q.trim())return;S.chat.push({a:0,t:q},{a:1,t:answer(q)});render()}
 document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;const d=Object.fromEntries(new FormData(f));
