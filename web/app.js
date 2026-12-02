@@ -1,5 +1,5 @@
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
-import {SUPABASE_URL,SUPABASE_KEY} from './config.js';
+import {SUPABASE_URL,SUPABASE_KEY,IA_ENABLED} from './config.js';
 {
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -43,7 +43,7 @@ const KK={ent:'entrevista',cli:'cliente',onb:'onboarding'};
 const dt=s=>typeof s==='string'&&s.length===10?new Date(s+'T00:00:00'):new Date(s);
 const dOff=s=>{if(!s)return 0;const a=dt(s);a.setHours(0,0,0,0);return Math.round((a-day(0))/864e5)};
 const pad=n=>String(n).padStart(2,'0');
-const CAND_COLS='id,nombre,email,telefono,ubicacion,puesto_actual,empresa,anios_exp,pretension,habilidades,fuente,cv_path,cv_nombre,eval_tecnica,eval_cultural,eval_relacional,eval_potencial,created_at,area,nivel,titulos,resumen_ia,ia_estado,ia_error';
+const CAND_COLS='id,nombre,email,telefono,ubicacion,puesto_actual,empresa,anios_exp,pretension,habilidades,fuente,cv_path,cv_nombre,eval_tecnica,eval_cultural,eval_relacional,eval_potencial,created_at'+(IA_ENABLED?',area,nivel,titulos,resumen_ia,ia_estado,ia_error':'');
 let pending=0;
 /* Escritura: avisa si falla y recarga los datos para que la pantalla no quede desalineada */
 const w=(p,msg)=>{pending++;return Promise.resolve(p).then(r=>{if(r&&r.error)throw r.error;return r}).catch(e=>{console.error(e);toast('No se pudo guardar'+(msg?' '+msg:'')+': '+(e.message||e));loadAll().then(render).catch(()=>{});return{error:e}}).finally(()=>{pending--})};
@@ -144,11 +144,11 @@ async function runBackup(withFiles){closeAll();toast('Preparando la copia…');
 /* IA: leer y clasificar CVs (función "procesar-cv" de Supabase; la clave de Anthropic nunca está en el navegador) */
 const IAQ=[],IAON=new Set();let iaRun=0,iaErrShown=false;
 const iaBusy=c=>IAON.has(c.id)||c.ia==='procesando';
-const iaChip=c=>!c.cv?'':iaBusy(c)?'<span class="pill">⏳ IA leyendo…</span>':c.ia==='listo'?'':(c.ia==='error'||c.ia==='no_soportado')?`<span class="pill" style="background:#fdecea;color:#b3261e" title="${esc(c.iaerr)}">IA: no se pudo leer</span>`:'<span class="pill">IA pendiente</span>';
+const iaChip=c=>!IA_ENABLED||!c.cv?'':iaBusy(c)?'<span class="pill">⏳ IA leyendo…</span>':c.ia==='listo'?'':(c.ia==='error'||c.ia==='no_soportado')?`<span class="pill" style="background:#fdecea;color:#b3261e" title="${esc(c.iaerr)}">IA: no se pudo leer</span>`:'<span class="pill">IA pendiente</span>';
 function paintIA(){if(!S.user||S.loading)return;const r=route();
  if((r==='candidatos'||r==='inicio'||r.startsWith('vacante-'))&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||''))render();
  if(S.cand&&$('#drawer').classList.contains('on')&&!($('#cnote')&&$('#cnote').value)&&!$('#modal').classList.contains('on'))openCand(S.cand)}
-function iaEnqueue(ids){ids.forEach(id=>{const c=CC(id);if(!c||!c.cv||IAON.has(id))return;IAON.add(id);c.ia='procesando';IAQ.push(id)});iaPump();paintIA()}
+function iaEnqueue(ids){if(!IA_ENABLED)return;ids.forEach(id=>{const c=CC(id);if(!c||!c.cv||IAON.has(id))return;IAON.add(id);c.ia='procesando';IAQ.push(id)});iaPump();paintIA()}
 function iaPump(){while(iaRun<2&&IAQ.length){const id=IAQ.shift();iaRun++;iaOne(id).finally(()=>{iaRun--;if(!iaRun&&!IAQ.length)iaErrShown=false;iaPump()})}}
 async function iaOne(id){const c=CC(id);
  try{if(c&&c._p)await c._p;
@@ -290,10 +290,10 @@ function hl(s){const q=S.q.replace(/[-"|]/g,' ').trim();if(!q)return esc(s);let 
 function candidatos(){
  const allSk=[...new Set(C.flatMap(c=>c.sk))].sort();
  const res=C.filter(c=>(matches(c,S.q)||(S.fts&&S.fts.q===S.q&&S.fts.ids.has(c.id)))&&(!S.f.area||c.area===S.f.area)&&(!S.f.loc||c.loc===S.f.loc)&&(!S.f.src||c.src===S.f.src)&&(!S.f.sk||c.sk.includes(S.f.sk)));const shown=res.slice(0,200);
- return `<div class="top"><h1>Base de CVs</h1><div class="row">${(()=>{const n=C.filter(c=>c.cv&&(c.ia==='pendiente'||c.ia==='error')&&!iaBusy(c)).length;return n?`<button class="btn" data-act="iaall">${ic('asistente')}Analizar con IA (${n})</button>`:''})()}<button class="btn" data-act="upload">Cargar CVs</button></div></div>
+ return `<div class="top"><h1>Base de CVs</h1><div class="row">${(()=>{const n=C.filter(c=>c.cv&&(c.ia==='pendiente'||c.ia==='error')&&!iaBusy(c)).length;return n&&IA_ENABLED?`<button class="btn" data-act="iaall">${ic('asistente')}Analizar con IA (${n})</button>`:''})()}<button class="btn" data-act="upload">Cargar CVs</button></div></div>
  <section class="card" style="display:flex;flex-direction:column;gap:12px"><input id="q" type="search" value="${esc(S.q)}" placeholder='Buscar: excel "liquidación de sueldos" paraná -freelance  (| = o)' aria-label="Buscar candidatos">
  <div class="f2"><select data-f="loc"><option value="">Todas las ubicaciones</option>${[...new Set(C.map(c=>c.loc))].sort().map(l=>`<option ${S.f.loc===l?'selected':''}>${esc(l)}</option>`).join('')}</select>
- <select data-f="area"><option value="">Todas las áreas</option>${[...new Set(C.map(c=>c.area).filter(Boolean))].sort().map(l=>`<option ${S.f.area===l?'selected':''}>${esc(l)}</option>`).join('')}</select>
+ ${IA_ENABLED?`<select data-f="area"><option value="">Todas las áreas</option>${[...new Set(C.map(c=>c.area).filter(Boolean))].sort().map(l=>`<option ${S.f.area===l?'selected':''}>${esc(l)}</option>`).join('')}</select>`:''}
  <select data-f="src"><option value="">Todas las fuentes</option>${[...new Set(C.map(c=>c.src))].sort().map(l=>`<option ${S.f.src===l?'selected':''}>${esc(l)}</option>`).join('')}</select></div>
  <div class="chips">${allSk.map(s=>`<button class="chip ${S.f.sk===s?'on':''}" data-act="sk" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div></section>
  <p class="mute small" id="rc">${res.length} de ${C.length} candidatos${res.length>200?' · mostrando los primeros 200: afiná la búsqueda':''}</p>
@@ -369,7 +369,7 @@ function openCand(id){const c=CC(id);S.cand=id;const d=$('#drawer');const a=A.fi
  <div class="chips">${c.sk.map(s=>`<span class="pill tl">${esc(s)}</span>`).join('')}</div>
  <section><h3>Evaluación sistémica</h3>${[['tec','Técnica'],['cul','Fit cultural'],['rel','Estilo relacional'],['pot','Potencial de desarrollo']].map(([k,l])=>`<label class="brow"><span>${l}</span><input type="range" min="1" max="5" value="${c.fit[k]}" data-fit="${k}" style="padding:0;border:0"><b>${c.fit[k]}</b></label>`).join('')}</section>
  <section><h3>Procesos</h3>${a.map(x=>`<p class="small" style="margin:6px 0"><a href="#vacante-${x.v}" data-act="close">${esc(VC(x.v).t)}</a> — <b>${STAGES[x.s]}</b></p>`).join('')||'<p class="mute small">No participa en procesos.</p>'}</section>
- ${c.cv?`<section><h3>Lectura con IA</h3>${c.ia==='listo'&&!iaBusy(c)?`<p class="small" style="margin:6px 0">${esc(c.res)||'—'}</p><div class="row small">${c.area?`<span class="pill tl">${esc(c.area)}</span>`:''}${c.nivel&&c.nivel!=='Sin dato'?`<span class="pill">${esc(c.nivel)}</span>`:''}</div>${c.tit.length?`<p class="small" style="margin:6px 0"><b>Títulos:</b> ${c.tit.map(esc).join(' · ')}</p>`:''}`:''}${iaChip(c)}${c.iaerr&&!iaBusy(c)?`<p class="small mute" style="margin:6px 0">${esc(c.iaerr)}</p>`:''}<div style="margin-top:8px"><button class="btn sm" data-act="iaone" data-c="${c.id}" ${iaBusy(c)?'disabled':''}>${c.ia==='listo'?'Volver a analizar':'Analizar con IA'}</button></div><p class="note">La IA solo completa los datos que estén vacíos: no pisa lo que cargó el equipo.</p></section>`:''}
+ ${c.cv&&IA_ENABLED?`<section><h3>Lectura con IA</h3>${c.ia==='listo'&&!iaBusy(c)?`<p class="small" style="margin:6px 0">${esc(c.res)||'—'}</p><div class="row small">${c.area?`<span class="pill tl">${esc(c.area)}</span>`:''}${c.nivel&&c.nivel!=='Sin dato'?`<span class="pill">${esc(c.nivel)}</span>`:''}</div>${c.tit.length?`<p class="small" style="margin:6px 0"><b>Títulos:</b> ${c.tit.map(esc).join(' · ')}</p>`:''}`:''}${iaChip(c)}${c.iaerr&&!iaBusy(c)?`<p class="small mute" style="margin:6px 0">${esc(c.iaerr)}</p>`:''}<div style="margin-top:8px"><button class="btn sm" data-act="iaone" data-c="${c.id}" ${iaBusy(c)?'disabled':''}>${c.ia==='listo'?'Volver a analizar':'Analizar con IA'}</button></div><p class="note">La IA solo completa los datos que estén vacíos: no pisa lo que cargó el equipo.</p></section>`:''}
  <section><h3>CV</h3>${c.cv?`<p class="small" style="margin:6px 0">${esc(c.cv.name)}</p><button class="btn sm" data-act="cvview" data-c="${c.id}">Ver / descargar CV</button>`:'<p class="mute small">Sin archivo de CV.</p>'}<label class="l" style="margin-top:8px">${c.cv?'Reemplazar CV':'Adjuntar CV'} (PDF o Word)<input type="file" id="cvfile" data-c="${c.id}" accept=".pdf,.doc,.docx"></label></section>
  <section style="display:flex;flex-direction:column;gap:8px"><h3>Notas</h3><textarea id="cnote" style="min-height:80px" placeholder="Impresiones de la entrevista…"></textarea><button class="btn sm pri" data-act="cnote" style="align-self:flex-start">Agregar nota</button>${c.notes.map(n=>`<div class="ev"><b>${esc(U(n.u).n)} · ${ago(n.d)}</b>${esc(n.t)}<br><button class="btn sm" data-act="delnote" data-k="c" data-n="${n.id}" style="padding:0 8px;min-height:0;font-size:11px;margin-left:8px">Eliminar</button></div>`).join('')}</section>
  <section style="display:flex;flex-direction:column;gap:8px"><button class="btn" data-act="ai-sum" style="align-self:flex-start">${ic('asistente')}Resumir con Claude</button><div id="aisum"></div></section>
@@ -389,7 +389,7 @@ function newCand(o){
  if(em&&C.some(x=>x.em.toLowerCase()===em.toLowerCase())){toast('Ya existe un candidato con el email '+em);return null}
  const c={id:uid(),n:o.n,role:o.role||'Sin clasificar — revisar CV',co:o.co||'—',sk:o.sk||[],loc:o.loc||'Paraná',src:o.src,em,tel:'',exp:0,pret:0,fit:{tec:3,cul:3,rel:3,pot:3},notes:[],hist:[{d:0,t:'Ingresó a la base vía '+o.src}],cv:o.cv||null,area:'',nivel:'',tit:[],res:'',ia:'pendiente',iaerr:''};
  C.unshift(c);
- c._p=w(sb.from('candidatos').insert({id:c.id,nombre_auto:!!o.auto,nombre:c.n,puesto_actual:o.role||null,empresa:o.co||null,ubicacion:c.loc,email:em||null,habilidades:c.sk,fuente:c.src,cv_path:o.cv?o.cv.path:null,cv_nombre:o.cv?o.cv.name:null,eval_tecnica:3,eval_cultural:3,eval_relacional:3,eval_potencial:3}),'el candidato');
+ c._p=w(sb.from('candidatos').insert({id:c.id,...(IA_ENABLED?{nombre_auto:!!o.auto}:{}),nombre:c.n,puesto_actual:o.role||null,empresa:o.co||null,ubicacion:c.loc,email:em||null,habilidades:c.sk,fuente:c.src,cv_path:o.cv?o.cv.path:null,cv_nombre:o.cv?o.cv.name:null,eval_tecnica:3,eval_cultural:3,eval_relacional:3,eval_potencial:3}),'el candidato');
  return c}
 
 /* ---------- Render ---------- */
@@ -435,8 +435,8 @@ document.addEventListener('click',e=>{
  else if(k==='backup'){backupModal()}
  else if(k==='bk'){runBackup(b.dataset.f==='1')}
  else if(k==='askdel'){const m={cli:['cliente',''],vac:['vacante','Se eliminan también sus candidatos asignados, sus notas y el perfil de puesto. '],cand:['candidato','Se eliminan también su CV, sus notas y sus postulaciones. ']}[b.dataset.k];askDel(m[0],b.dataset.k,b.dataset.id,m[1])}
- else if(k==='iaone'){const c=CC(b.dataset.c);if(!c)return;c.ia='pendiente';iaEnqueue([c.id])}
- else if(k==='iaall'){const ids=C.filter(c=>c.cv&&(c.ia==='pendiente'||c.ia==='error')&&!iaBusy(c)).map(c=>c.id);if(!ids.length)return;if(!confirm('¿Analizar '+ids.length+' CVs con IA? Cada uno cuesta una fracción de centavo de dólar (aprox. USD 0,002).'))return;iaEnqueue(ids)}
+ else if(k==='iaone'){if(!IA_ENABLED)return;const c=CC(b.dataset.c);if(!c)return;c.ia='pendiente';iaEnqueue([c.id])}
+ else if(k==='iaall'){if(!IA_ENABLED)return;const ids=C.filter(c=>c.cv&&(c.ia==='pendiente'||c.ia==='error')&&!iaBusy(c)).map(c=>c.id);if(!ids.length)return;if(!confirm('¿Analizar '+ids.length+' CVs con IA? Cada uno cuesta una fracción de centavo de dólar (aprox. USD 0,002).'))return;iaEnqueue(ids)}
  else if(k==='delev'){if(!confirm('¿Eliminar esta actividad?'))return;const i=E.findIndex(x=>x.id===b.dataset.e);if(i<0)return;E.splice(i,1);w(sb.from('eventos').delete().eq('id',b.dataset.e),'la actividad');render()}
  else if(k==='delnote'){if(!confirm('¿Eliminar esta nota?'))return;const arr=b.dataset.k==='v'?(VC(route().slice(8))||{}).notes:(CC(S.cand)||{}).notes;const i=(arr||[]).findIndex(n=>n.id===b.dataset.n);if(i<0)return;arr.splice(i,1);w(sb.from('notas').delete().eq('id',b.dataset.n),'la nota');if(b.dataset.k==='c')openCand(S.cand);else render()}
  else if(k==='editcand'){const c=CC(b.dataset.c);if(!c)return;const cl=(x,d)=>x===d?'':x;

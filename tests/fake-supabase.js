@@ -7,7 +7,7 @@ const UNIQ = { candidatos: r => r.email && tbl('candidatos').some(x => x.email &
 const FK = { vacantes: r => !r.cliente_id || tbl('clientes').some(c => c.id === r.cliente_id), postulaciones: r => tbl('candidatos').some(c => c.id === r.candidato_id) && tbl('vacantes').some(v => v.id === r.vacante_id) };
 class Q {
   constructor(t) { this.t = t; this.op = 'select'; this.f = []; this.ord = null; this.rng = null; this.lim = null; this.one = false; }
-  select() { return this; } insert(p) { this.op = 'insert'; this.p = p; return this; } update(p) { this.op = 'update'; this.p = p; return this; } delete() { this.op = 'delete'; return this; }
+  select(c) { this.cols = c; return this; } insert(p) { this.op = 'insert'; this.p = p; return this; } update(p) { this.op = 'update'; this.p = p; return this; } delete() { this.op = 'delete'; return this; }
   eq(c, v) { this.f.push(r => r[c] === v); return this; } order(c, o) { this.ord = [c, o && o.ascending === false ? -1 : 1]; return this; }
   range(a, b) { this.rng = [a, b]; return this; } limit(n) { this.lim = n; return this; } maybeSingle() { this.one = true; return this; }
   then(a, b) { return this.run().then(a, b); }
@@ -16,6 +16,7 @@ class Q {
     const t = this.t; F.calls.push({ t, op: this.op, p: this.p && clone(this.p) });
     if (!F.session) return { data: null, error: { message: 'JWT expired' } };
     if (F.failNext && F.failNext === t + ':' + this.op) { F.failNext = null; return { data: null, error: { message: 'fallo simulado' } }; }
+    if (F.sinIA && t === 'candidatos') { const IAC = ['area', 'nivel', 'titulos', 'resumen_ia', 'ia_estado', 'ia_error', 'nombre_auto']; const usa = (this.op === 'select' && this.cols ? this.cols.split(',').map(x => x.trim()) : []).concat(this.p && !Array.isArray(this.p) ? Object.keys(this.p) : []); const mal = usa.find(c => IAC.includes(c)); if (mal) return { data: null, error: { message: 'column candidatos.' + mal + ' does not exist' } }; }
     const rows = tbl(t);
     const me = F.session.user.id, org = F.org;
     if (this.op === 'insert') {

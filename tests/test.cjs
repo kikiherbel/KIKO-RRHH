@@ -5,7 +5,8 @@ const os = require('os');
 const WEB = path.join(__dirname, '..', 'web');
 const FAKE_JS = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.woff2': 'font/woff2' };
-const srv = http.createServer((q, r) => { let p = q.url.split('?')[0]; if (p === '/') p = '/index.html'; const f = path.join(WEB, p); if (!f.startsWith(WEB) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); r.end(fs.readFileSync(f)); });
+let CFG_IA = 'true'; // las pruebas de IA corren con el interruptor encendido
+const srv = http.createServer((q, r) => { let p = q.url.split('?')[0]; if (p === '/') p = '/index.html'; const f = path.join(WEB, p); if (!f.startsWith(WEB) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' }); r.end(p === '/config.js' && CFG_IA !== null ? fs.readFileSync(f, 'utf8').replace(/IA_ENABLED = \w+/, 'IA_ENABLED = ' + CFG_IA) : fs.readFileSync(f)); });
 const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const day = o => { const d = new Date(); d.setDate(d.getDate() + o); return d; };
 function seed(empty) {
@@ -29,13 +30,13 @@ function seed(empty) {
   return { org: 'org1', users: [{ id: 'u1', email: 'mb@x.com', password: 'pw' }, { id: 'u2', email: 'em@x.com', password: 'pw' }], session: null, files: {}, calls: [], tables: t };
 }
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
-async function open(browser, empty) {
+async function open(browser, empty, extra) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage(); const errs = []; page.on('dialog', d => d.accept());
   page.on('pageerror', e => errs.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
   await page.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_JS }));
-  await page.addInitScript(s => { window.__FAKE = s; }, seed(empty));
+  await page.addInitScript(s => { window.__FAKE = s; }, Object.assign(seed(empty), extra || {}));
   await page.goto('http://localhost:8799/');
   return { page, errs, ctx };
 }
@@ -216,6 +217,17 @@ async function login(page) { await page.fill('input[name=email]', 'mb@x.com'); a
   await page.click('[data-act=tab]').catch(() => {});
   await nav(page, 'asistente'); await page.click('[data-act=ask]'); await page.waitForTimeout(50); ok(true, 'base vacía: asistente responde');
   ok(errs.length === 0, 'base vacía: sin errores' + (errs.length ? ': ' + errs.join(' | ') : ''));
+  // ===== IA apagada + base SIN columnas de IA (regresión: "column candidatos.area does not exist") =====
+  CFG_IA = 'false';
+  ({ page, errs } = await open(browser, false, { sinIA: true })); await login(page);
+  await nav(page, 'candidatos'); await page.waitForTimeout(100);
+  ok((await page.textContent('main')).includes('Erica Restano'), 'IA apagada: entra y lista candidatos aunque la base no tenga columnas de IA');
+  ok(!(await page.textContent('main')).includes('Analizar con IA') && !(await page.$('select[data-f=area]')), 'IA apagada: no se muestran botones ni filtros de IA');
+  await page.setInputFiles('#bulk', [{ name: 'CV_maria_lopez.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 a') }]); await page.waitForTimeout(700); f = await F(page);
+  ok(f.tables.candidatos.some(c => c.fuente === 'Carga masiva') && !f.calls.some(c => c.t === 'fn'), 'IA apagada: la carga masiva funciona y no llama a la Edge Function');
+  await page.click('tbody tr'); await page.waitForTimeout(150);
+  ok(!(await page.textContent('#drawer')).includes('Lectura con IA'), 'IA apagada: la ficha no muestra "Lectura con IA"');
+  ok(errs.length === 0, 'IA apagada: sin errores' + (errs.length ? ': ' + errs.join(' | ') : ''));
   // usuaria sin perfil
   await browser.close(); srv.close(); console.log(fails ? '\n' + fails + ' FALLAS' : '\nTODO OK'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error('EXCEPCIÓN', e); process.exit(2); });
