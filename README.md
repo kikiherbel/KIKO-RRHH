@@ -43,10 +43,11 @@ Al cargar un CV (individual o masivo) o con el botón "Analizar con IA", una fun
 
 Activación (una sola vez):
 1. **Anthropic:** crear cuenta en console.anthropic.com, cargar crédito (con USD 5 alcanza para miles de CVs), definir un **límite de gasto mensual** y crear una API key.
-2. **Base de datos:** pegar `supabase/03_ia_cvs.sql` en el SQL Editor y ejecutarlo.
+2. **Base de datos:** pegar `supabase/04_ia_reconciliar.sql` en el SQL Editor y ejecutarlo (sirve con la base nueva o con columnas creadas a mano; `03_ia_cvs.sql` solo es para instalaciones nuevas).
 3. **Función:** Supabase → Edge Functions → *Deploy a new function* (editor del panel) → nombre exacto `procesar-cv` → pegar el contenido de `supabase/functions/procesar-cv/index.ts` → Deploy. Dejar activada la verificación de JWT.
 4. **Clave:** Supabase → Edge Functions → Secrets → agregar `ANTHROPIC_API_KEY` con la key del paso 1. Opcionales: `ANTHROPIC_MODEL` (por defecto `claude-haiku-5-5`) y `MAX_CVS_POR_DIA` (por defecto 300).
-5. **Probar:** cargar un CV en PDF desde Base de CVs; en unos segundos la ficha se completa.
+5. **Encender:** en `web/config.js` poner `IA_ENABLED = true` y publicar (solo después de los pasos 2 a 4, si no la app falla).
+6. **Probar:** cargar un CV en PDF desde Base de CVs; en unos segundos la ficha se completa.
 
 Costo orientativo con Haiku 5.5: unos USD 0,001–0,002 por CV de 2 páginas (precios publicados: USD 0,10 por millón de tokens de entrada y 0,50 de salida; un PDF consume ~3.000–4.600 tokens por página).
 Límites: archivos de hasta 5 MB; Word antiguo (.doc) no se lee (guardar como .docx o PDF); PDFs escaneados como imagen se leen pero con menos precisión.
