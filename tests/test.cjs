@@ -226,6 +226,10 @@ async function login(page) { await page.fill('input[name=email]', 'mb@x.com'); a
   await page.fill('#addq', 'zzzzqq'); await page.waitForTimeout(80);
   ok((await page.textContent('#addl')).includes('No hay candidatos'), 'Vacante: buscador sin resultados lo avisa');
   await page.keyboard.press('Escape'); await page.evaluate(() => document.querySelector('[data-act=close]')?.click());
+  // Cards del tablero: nombres largos no se salen de la tarjeta
+  await page.evaluate(() => document.querySelector('.cc .n') && (document.querySelector('.cc .n').textContent = 'vitae GUILLERMINA GODOY MARTINEZ DE LA CRUZ CURRICULUM EXTRA LARGO.pdf'));
+  const desb = await page.evaluate(() => [...document.querySelectorAll('.cc')].slice(0, 1).map(c => [...c.querySelectorAll('.n,.r,.f,select')].some(e => e.getBoundingClientRect().right > c.getBoundingClientRect().right + 1)));
+  ok(desb.length === 1 && desb[0] === false, 'Tablero: el texto largo de las cards no se sale de la tarjeta');
   // Modelos Word
   await nav(page, 'plantillas'); await page.waitForTimeout(100);
   ok((await page.textContent('main')).includes('Modelos Word de VISIÓN C') && (await page.$$('[data-act=word]')).length === 6, 'Plantillas: se listan los 6 modelos Word');
