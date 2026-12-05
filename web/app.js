@@ -405,15 +405,15 @@ function modal(h){const m=$('#modal');m.innerHTML=h;m.classList.add('on');$('#ov
 
 function uploadModal(){modal(`<div class="row"><h2>Cargar CVs</h2><button class="x" data-act="close" aria-label="Cerrar">×</button></div>
  <div class="tabs"><button class="on" data-act="utab" data-t="ind">Individual</button><button data-act="utab" data-t="mas">Masiva</button><button data-act="utab" data-t="mail">Email y link</button></div>
- <div data-u="ind"><form id="indf" class="f2"><label class="l">Nombre y apellido<input name="n" required></label><label class="l">Puesto actual<input name="role"></label><label class="l">Empresa<input name="co"></label><label class="l">Ubicación<input name="loc" value="Paraná"></label><label class="l">Email<input name="em" type="email"></label><label class="l">Habilidades (separadas por coma)<input name="sk"></label><label class="l">CV (PDF/Word)<input type="file" name="f" accept=".pdf,.doc,.docx"></label><span style="align-self:end"><button class="btn pri">Guardar candidato</button></span></form></div>
+ <div data-u="ind"><form id="indf" class="f2"><label class="l">Nombre y apellido<input name="n" required></label><label class="l">Puesto actual<input name="role"></label><label class="l">Empresa<input name="co"></label><label class="l">Ubicación<input name="loc" placeholder="Ciudad o localidad (opcional)"></label><label class="l">Email<input name="em" type="email"></label><label class="l">Habilidades (separadas por coma)<input name="sk"></label><label class="l">CV (PDF/Word)<input type="file" name="f" accept=".pdf,.doc,.docx"></label><span style="align-self:end"><button class="btn pri">Guardar candidato</button></span></form></div>
  <div data-u="mas" hidden><p>Subí varios CVs a la vez (PDF/Word, hasta 10 MB cada uno) o un CSV con columnas <code>nombre,puesto,empresa,ubicacion,email</code>.</p><button class="btn pri" data-act="bulk">Elegir archivos</button><p class="note">En la versión real, Claude lee cada CV y completa los campos automáticamente.</p></div>
  <div data-u="mail" hidden><p><b>Próximamente.</b> Recepción de CVs por email y link público de postulación.</p><p class="note">Mientras tanto, cargalos de forma individual o masiva.</p></div>`)}
 function newCand(o){
  const em=(o.em||'').trim();
  if(em&&C.some(x=>x.em.toLowerCase()===em.toLowerCase())){toast('Ya existe un candidato con el email '+em);return null}
- const c={id:uid(),n:o.n,role:o.role||'Sin clasificar — revisar CV',co:o.co||'—',sk:o.sk||[],loc:o.loc||'Paraná',src:o.src,em,tel:'',exp:0,pret:0,fit:{tec:3,cul:3,rel:3,pot:3},notes:[],hist:[{d:0,t:'Ingresó a la base vía '+o.src}],cv:o.cv||null,area:'',nivel:'',tit:[],res:'',ia:'pendiente',iaerr:''};
+ const c={id:uid(),n:o.n,role:o.role||'Sin clasificar — revisar CV',co:o.co||'—',sk:o.sk||[],loc:o.loc||'—',src:o.src,em,tel:'',exp:0,pret:0,fit:{tec:3,cul:3,rel:3,pot:3},notes:[],hist:[{d:0,t:'Ingresó a la base vía '+o.src}],cv:o.cv||null,area:'',nivel:'',tit:[],res:'',ia:'pendiente',iaerr:''};
  C.unshift(c);
- c._p=w(sb.from('candidatos').insert({id:c.id,...(IA_ENABLED?{nombre_auto:!!o.auto}:{}),nombre:c.n,puesto_actual:o.role||null,empresa:o.co||null,ubicacion:c.loc,email:em||null,habilidades:c.sk,fuente:c.src,cv_path:o.cv?o.cv.path:null,cv_nombre:o.cv?o.cv.name:null,eval_tecnica:3,eval_cultural:3,eval_relacional:3,eval_potencial:3}),'el candidato');
+ c._p=w(sb.from('candidatos').insert({id:c.id,...(IA_ENABLED?{nombre_auto:!!o.auto}:{}),nombre:c.n,puesto_actual:o.role||null,empresa:o.co||null,ubicacion:o.loc||null,email:em||null,habilidades:c.sk,fuente:c.src,cv_path:o.cv?o.cv.path:null,cv_nombre:o.cv?o.cv.name:null,eval_tecnica:3,eval_cultural:3,eval_relacional:3,eval_potencial:3}),'el candidato');
  return c}
 
 /* ---------- Render ---------- */

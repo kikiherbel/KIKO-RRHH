@@ -255,6 +255,7 @@ async function login(page) { await page.fill('input[name=email]', 'mb@x.com'); a
   ok(!(await page.textContent('main')).includes('Analizar con IA') && !(await page.$('select[data-f=area]')), 'IA apagada: no se muestran botones ni filtros de IA');
   await page.setInputFiles('#bulk', [{ name: 'CV_maria_lopez.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 a') }]); await page.waitForTimeout(700); f = await F(page);
   ok(f.tables.candidatos.some(c => c.fuente === 'Carga masiva') && !f.calls.some(c => c.t === 'fn'), 'IA apagada: la carga masiva funciona y no llama a la Edge Function');
+  ok(f.tables.candidatos.filter(c => c.fuente === 'Carga masiva').every(c => !c.ubicacion), 'Carga masiva: no inventa la ubicación "Paraná" (queda vacía hasta que la IA la lea)');
   await page.click('tbody tr'); await page.waitForTimeout(150);
   ok(!(await page.textContent('#drawer')).includes('Lectura con IA'), 'IA apagada: la ficha no muestra "Lectura con IA"');
   ok(errs.length === 0, 'IA apagada: sin errores' + (errs.length ? ': ' + errs.join(' | ') : ''));
