@@ -291,14 +291,16 @@ function matches(c,q){const hay=[c.n,c.role,c.co,c.loc,c.src,c.sk.join(' '),c.ar
  return toks.every(t=>{const neg=t.startsWith('-');t=t.replace(/^-/,'').replace(/"/g,'');if(t.includes('|'))return t.split('|').some(x=>hay.includes(x))!==neg;return hay.includes(t)!==neg})}
 function hl(s){const q=S.q.replace(/[-"|]/g,' ').trim();if(!q)return esc(s);let out=esc(s);q.split(/\s+/).filter(w=>w.length>1).forEach(w=>{out=out.replace(new RegExp('('+w.replace(/[.*+?^${}()[\]\\]/g,'\\$&')+')','gi'),'<mark>$1</mark>')});return out}
 function candidatos(){
- const allSk=[...new Set(C.flatMap(c=>c.sk))].sort();
+ const skCount={};C.forEach(c=>new Set(c.sk).forEach(x=>skCount[x]=(skCount[x]||0)+1));
+ const allSk=Object.keys(skCount).sort((a,b)=>skCount[b]-skCount[a]||a.localeCompare(b)),TOPSK=14;
+ const skShow=S.skAll?[...allSk].sort((a,b)=>a.localeCompare(b)):allSk.slice(0,TOPSK).concat(S.f.sk&&!allSk.slice(0,TOPSK).includes(S.f.sk)?[S.f.sk]:[]);
  const res=C.filter(c=>(matches(c,S.q)||(S.fts&&S.fts.q===S.q&&S.fts.ids.has(c.id)))&&(!S.f.area||c.area===S.f.area)&&(!S.f.loc||c.loc===S.f.loc)&&(!S.f.src||c.src===S.f.src)&&(!S.f.sk||c.sk.includes(S.f.sk)));const shown=res.slice(0,200);
  return `<div class="top"><h1>Base de CVs</h1><div class="row">${(()=>{const n=C.filter(c=>c.cv&&(c.ia==='pendiente'||c.ia==='error')&&!iaBusy(c)).length;return n&&IA_ENABLED?`<button class="btn" data-act="iaall">${ic('asistente')}Analizar con IA (${n})</button>`:''})()}<button class="btn" data-act="upload">Cargar CVs</button></div></div>
  <section class="card" style="display:flex;flex-direction:column;gap:12px"><input id="q" type="search" value="${esc(S.q)}" placeholder='Buscar: excel "liquidación de sueldos" paraná -freelance  (| = o)' aria-label="Buscar candidatos">
  <div class="f2"><select data-f="loc"><option value="">Todas las ubicaciones</option>${[...new Set(C.map(c=>c.loc))].sort().map(l=>`<option ${S.f.loc===l?'selected':''}>${esc(l)}</option>`).join('')}</select>
  ${IA_ENABLED?`<select data-f="area"><option value="">Todas las áreas</option>${[...new Set(C.map(c=>c.area).filter(Boolean))].sort().map(l=>`<option ${S.f.area===l?'selected':''}>${esc(l)}</option>`).join('')}</select>`:''}
  <select data-f="src"><option value="">Todas las fuentes</option>${[...new Set(C.map(c=>c.src))].sort().map(l=>`<option ${S.f.src===l?'selected':''}>${esc(l)}</option>`).join('')}</select></div>
- <div class="chips">${allSk.map(s=>`<button class="chip ${S.f.sk===s?'on':''}" data-act="sk" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div></section>
+ <div class="chips"><span class="small mute" style="align-self:center">Habilidades más frecuentes:</span>${skShow.map(s=>`<button class="chip ${S.f.sk===s?'on':''}" data-act="sk" data-s="${esc(s)}">${esc(s)}${skCount[s]>1?` <span class="mute">${skCount[s]}</span>`:''}</button>`).join('')}${allSk.length>TOPSK?`<button class="chip" data-act="skall" style="border-style:dashed">${S.skAll?'Ver menos':'Ver todas ('+allSk.length+')'}</button>`:''}</div></section>
  <p class="mute small" id="rc">${res.length} de ${C.length} candidatos${res.length>200?' · mostrando los primeros 200: afiná la búsqueda':''}</p>
  <div class="card" style="padding:0 8px"><table class="stack"><thead><tr><th>Candidato</th><th>Experiencia</th><th>Habilidades</th><th>Ubicación</th><th>Fuente</th><th>Fit</th><th>Procesos</th></tr></thead><tbody>
  ${shown.map(c=>`<tr><td><div class="row" style="flex-wrap:nowrap">${AV(c.n)}<button class="n" style="background:none;border:0;padding:0;cursor:pointer;font-weight:600;color:inherit;text-align:left" data-act="cand" data-c="${c.id}">${hl(c.n)}</button></div></td><td>${hl(c.role)}<br><span class="mute small">${hl(c.co)} · ${c.exp} años</span>${c.area?`<br><span class="pill tl">${esc(c.area)}</span>`:''} ${iaChip(c)}</td><td class="small">${c.sk.map(hl).join(', ')}</td><td>${hl(c.loc)}</td><td><span class="pill">${esc(c.src)}</span></td><td>${fitBars(c)}</td><td class="small">${A.filter(a=>a.c===c.id).map(a=>esc(VC(a.v).t)).join('<br>')||'—'}</td></tr>`).join('')||`<tr><td colspan="7" class="mute">Sin resultados. Probá con menos términos.</td></tr>`}</tbody></table></div>`}
@@ -432,6 +434,7 @@ document.addEventListener('click',e=>{
  else if(k==='tab'){S.tab=b.dataset.t;render()}
  else if(k==='cand'){e.preventDefault();openCand(b.dataset.c)}
  else if(k==='close'){closeAll()}
+ else if(k==='skall'){S.skAll=!S.skAll;render()}
  else if(k==='sk'){S.f.sk=S.f.sk===b.dataset.s?'':b.dataset.s;render()}
  else if(k==='wk'){S.wk=b.dataset.d==='0'?0:S.wk+ +b.dataset.d;render()}
  else if(k==='tpl'){S.tpl=b.dataset.k;render()}

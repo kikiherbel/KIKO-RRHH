@@ -230,6 +230,10 @@ async function login(page) { await page.fill('input[name=email]', 'mb@x.com'); a
   await page.evaluate(() => document.querySelector('.cc .n') && (document.querySelector('.cc .n').textContent = 'vitae GUILLERMINA GODOY MARTINEZ DE LA CRUZ CURRICULUM EXTRA LARGO.pdf'));
   const desb = await page.evaluate(() => [...document.querySelectorAll('.cc')].slice(0, 1).map(c => [...c.querySelectorAll('.n,.r,.f,select')].some(e => e.getBoundingClientRect().right > c.getBoundingClientRect().right + 1)));
   ok(desb.length === 1 && desb[0] === false, 'Tablero: el texto largo de las cards no se sale de la tarjeta');
+  // Habilidades: solo las más frecuentes, el resto bajo "Ver todas"
+  await nav(page, 'candidatos'); await page.waitForTimeout(80);
+  { const n1 = (await page.$$('[data-act=sk]')).length; ok(n1 <= 15, 'Base de CVs: se muestran como máximo 14-15 habilidades frecuentes (' + n1 + ')');
+    if (await page.$('[data-act=skall]')) { await page.click('[data-act=skall]'); const n2 = (await page.$$('[data-act=sk]')).length; ok(n2 > n1, 'Base de CVs: "Ver todas" muestra el resto de las habilidades'); await page.click('[data-act=skall]'); } }
   // Modelos Word
   await nav(page, 'plantillas'); await page.waitForTimeout(100);
   ok((await page.textContent('main')).includes('Modelos Word de VISIÓN C') && (await page.$$('[data-act=word]')).length === 6, 'Plantillas: se listan los 6 modelos Word');
